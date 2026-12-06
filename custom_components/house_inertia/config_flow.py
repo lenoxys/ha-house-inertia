@@ -121,23 +121,33 @@ class _Diagnosis:
 
     _task: asyncio.Task | None = None
     _error: str | None = None
+    _now: str = "…"
 
-    def _step(self, value: float) -> None:
-        """Move the progress bar (0..1); callable from the executor thread."""
-        if hasattr(self, "async_update_progress"):  # HA 2024.8+
-            self.hass.loop.call_soon_threadsafe(self.async_update_progress, round(min(max(value, 0.0), 1.0), 2))
+    def _step(self, value: float, label: str | None = None) -> None:
+        """Move the progress ring (0..1) and, when the step changes, its text; callable from the executor thread."""
+        value = round(min(max(value, 0.0), 1.0), 2)
+
+        def apply() -> None:
+            if hasattr(self, "async_update_progress"):  # HA 2024.8+
+                self.async_update_progress(value)
+            if label is not None and label != self._now:
+                self._now = label
+                if self._task is not None and not self._task.done():  # new placeholders: HA tells the dialog to reload
+                    flows = self.hass.config_entries.options if isinstance(self, OptionsFlow) else self.hass.config_entries.flow
+                    self.hass.async_create_task(flows.async_configure(self.flow_id))
+
+        self.hass.loop.call_soon_threadsafe(apply)
 
     async def _progress(self, step_id: str) -> ConfigFlowResult:
         """The diagnosis as a background task behind a progress bar (a reverse proxy may cut a request after 60-90 s,
         and the diagnosis reads 10 days of history and fits every room). A failure ends with its own message."""
         if self._task is None:
-            self._error = None
             self._task = self.hass.async_create_task(self._diagnose())
         if not self._task.done():
             return self.async_show_progress(  # type: ignore[attr-defined]
-                step_id=step_id, progress_action="diagnose", progress_task=self._task)
-        task, self._task = self._task, None
-        if (err := task.exception()) is not None:
+                step_id=step_id, progress_action="diagnose", progress_task=self._task,
+                description_placeholders={"step": self._now})
+        if (err := self._task.exception()) is not None:  # the task stays: a late refresh lands here again, not on the form
             _LOGGER.error("House inertia diagnosis failed", exc_info=err)
             self._error = f"{type(err).__name__}: {err}"
             return self.async_show_progress_done(next_step_id="failed")  # type: ignore[attr-defined]
@@ -156,15 +166,15 @@ class _Diagnosis:
     async def _diagnose(self) -> None:
         hass = self.hass
         lang = "fr" if hass.config.language.startswith("fr") else "en"
-        self._step(0.02)
+        self._step(0.02, "📖 …")
         cfg, self._questions = discover.discover(*_registries(hass))
         probe = (cfg["central"] or {}).get("probe")
         t0 = int(time.time() // 3600 * 3600) - DAYS * 86400
         n = DAYS * 24
         want = model.columns(cfg) | ({f"num:{probe}"} if probe else set())
-        self._step(0.05)
+        self._step(0.05, "📖 10 × 24 h")
         cols = await data.async_series(hass, want, t0, n)
-        self._step(0.3)
+        self._step(0.3, "🔎")
         zone_series = {z["name"]: cols.get(f"num:{z['temp']}", [None] * n) for z in cfg["zones"]}
         info = discover.finish(cfg, cols.get(f"num:{probe}") if probe else None, zone_series)
         asked = {q["key"] for q in info["questions"]}
@@ -179,7 +189,7 @@ class _Diagnosis:
             self._step(0.35)
             reports = await hass.async_add_executor_job(  # ARX only: fast
                 model.analyse, cols, cfg, t0, hass.config.latitude, hass.config.longitude, labels(hass, lang), False,
-                lambda done, _zone: self._step(0.35 + 0.6 * done))
+                lambda done, zone: self._step(0.35 + 0.6 * done, f"🏠 {zone} ({round(done * len(cfg['zones'])) + 1}/{len(cfg['zones'])})"))
         except Exception as err:  # noqa: BLE001 - the report is informative, never block the setup on it
             _LOGGER.warning("House inertia: the diagnosis fit failed, report without it", exc_info=True)
             reports = {}

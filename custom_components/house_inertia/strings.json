@@ -36,7 +36,7 @@
       "failed": "The diagnosis failed: {error}. Details are in Settings → System → Logs (house_inertia)."
     },
     "progress": {
-      "diagnose": "Reading the last 10 days of history, then testing every room and heat source. This takes 1 to 3 minutes; the bar shows how far it is."
+      "diagnose": "Now: {step}\n\nReading the last 10 days of history, then testing every room and heat source. This takes 1 to 3 minutes."
     }
   },
   "options": {
@@ -75,7 +75,7 @@
       "failed": "The diagnosis failed: {error}. Details are in Settings → System → Logs (house_inertia)."
     },
     "progress": {
-      "diagnose": "Reading the last 10 days of history, then testing every room and heat source. This takes 1 to 3 minutes; the bar shows how far it is."
+      "diagnose": "Now: {step}\n\nReading the last 10 days of history, then testing every room and heat source. This takes 1 to 3 minutes."
     }
   },
   "entity": {

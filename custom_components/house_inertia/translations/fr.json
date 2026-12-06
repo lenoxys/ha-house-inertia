@@ -36,7 +36,7 @@
       "failed": "Le diagnostic a échoué : {error}. Détails dans Paramètres → Système → Journaux (house_inertia)."
     },
     "progress": {
-      "diagnose": "Lecture des 10 derniers jours d'historique, puis test de chaque pièce et source de chaleur. Cela prend 1 à 3 minutes ; la barre montre l'avancement."
+      "diagnose": "En cours : {step}\n\nLecture des 10 derniers jours d'historique, puis test de chaque pièce et source de chaleur. Cela prend 1 à 3 minutes."
     }
   },
   "options": {
@@ -75,7 +75,7 @@
       "failed": "Le diagnostic a échoué : {error}. Détails dans Paramètres → Système → Journaux (house_inertia)."
     },
     "progress": {
-      "diagnose": "Lecture des 10 derniers jours d'historique, puis test de chaque pièce et source de chaleur. Cela prend 1 à 3 minutes ; la barre montre l'avancement."
+      "diagnose": "En cours : {step}\n\nLecture des 10 derniers jours d'historique, puis test de chaque pièce et source de chaleur. Cela prend 1 à 3 minutes."
     }
   },
   "entity": {
