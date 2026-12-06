@@ -149,8 +149,13 @@ def payload(cfg: dict, cols_q: dict, now: float, t0_h: float, cols_h: dict, repo
             "heat": [_r(v) for v in heat_past] + [_r(v) for v in future(p.get("heat"))],
             "fit": fit, "events": zev,
         })
+    heat = proj.get("heat_kw")  # the house's stove and other unknown heat (kW), hourly: held over each hour
+    heat_kw = [None] * n
+    if heat:
+        by = {int(t // M.H): v for t, v in zip(heat["ts"], heat["kw"])}
+        heat_kw = [_r(by.get(int((t - STEP / 2) // M.H)), 1) for t in ts]
     return {"now": now, "start": start, "step": STEP, "n": n, "now_index": PAST, "out": out, "sun": sun,
-            "events": events, "zones": zones}
+            "events": events, "zones": zones, "heat_kw": heat_kw}
 
 
 if __name__ == "__main__":

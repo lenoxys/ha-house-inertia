@@ -20,6 +20,7 @@ const T = {
     h4: "Les repères du haut situent les évènements, une ligne par type ; pleins à gauche de « maintenant » (passés), creux à droite (prévus).",
     quality: {A: "bonne", B: "moyenne", C: "pas encore fiable"}, nbr: "pièce voisine", held: " (7 jours réservés)", masked: "poêle : heures exclues du calcul", fastTau: "rapide",
     resLearn: "Apprentissage en cours : {n}/{m} h de données.", resNone: "Non identifiable : les données ne permettent pas encore de caler un modèle.",
+    stoveKw: "Poêle ~{v} kW", heatKw: "Poêle / apports ~{v} kW",
     q: "qualité", e24: "erreur à 24 h", used: "{n} h utilisées", noEff: "sans effet : {l}",
   },
   en: {
@@ -40,6 +41,7 @@ const T = {
     h4: "The markers on top locate events, one lane per type; filled left of “now” (past), hollow right of it (expected).",
     quality: {A: "good", B: "fair", C: "not reliable yet"}, nbr: "neighbour room", held: " (7 held-out days)", masked: "stove: hours left out of the fit", fastTau: "fast",
     resLearn: "Learning: {n}/{m} h of data so far.", resNone: "Not identifiable: the data cannot yet support a model.",
+    stoveKw: "Stove ~{v} kW", heatKw: "Stove / other heat ~{v} kW",
     q: "quality", e24: "error at 24 h", used: "{n} h used", noEff: "no effect: {l}",
   },
 };
@@ -234,7 +236,8 @@ class HouseInertiaPanel extends HTMLElement {
     const narrow = this._narrow || W < 520, n = d.n, ni = d.now_index, t0 = d.start, span = (n - 1) * d.step;
     const evs = [...(d.events || []), ...(z.events || [])].filter(e => TYPES.includes(e.type));
     const lanes = TYPES.filter(t => evs.some(e => e.type === t)), lh = 18;
-    const L = narrow ? 34 : 44, R = 12, T0 = 10 + lanes.length * lh + 6, B = 28, pw = W - L - R, ph = H - T0 - B;
+    const hq = d.heat_kw, hasQ = Array.isArray(hq) && hq.some(nz), bh = 30; // unknown-heat band under the plot
+    const L = narrow ? 34 : 44, R = 12, T0 = 10 + lanes.length * lh + 6, B = 28 + (hasQ ? bh + 6 : 0), pw = W - L - R, ph = H - T0 - B;
     const x = t => L + (t - t0) / span * pw, xi = i => L + i / (n - 1) * pw;
     const cv = i => (i <= ni ? dev(z, z.temp, i) : dev(z, z.proj, i)); // curve: measured, then projected
     const q = i => (unsure(z) ? null : dev(z, z.teq, i)), up = i => (nz(z.unc?.[i]) ? dev(z, z.proj, i) + z.unc[i] : null), lw = i => (nz(z.unc?.[i]) ? dev(z, z.proj, i) - z.unc[i] : null);
@@ -289,7 +292,19 @@ class HouseInertiaPanel extends HTMLElement {
         if (g.length > 1) s += `<text x="${gx}" y="${cy + 3.5}" text-anchor="middle" font-size="9.5" font-weight="700" fill="${fut ? c : "#fff"}">${g.length}</text>`;
       });
     });
-    s += `<g id="hv" style="display:none"><line id="hl" y1="${T0}" y2="${T0 + ph}" stroke="var(--mute)"/><circle id="hc" r="4" fill="var(--bg)" stroke="var(--ink)" stroke-width="2"/></g>`;
+    if (hasQ) {
+      const base = T0 + ph + 6 + bh, sc = Math.max(6, ...hq.filter(nz)), hy = i => (base - Math.min(hq[i], sc) / sc * bh).toFixed(1);
+      const fill = (a, b, op) => runs(a, b, i => hq[i]).map(r => `<path d="M${xi(r[0])} ${base}L${r.map(i => xi(i).toFixed(1) + " " + hy(i)).join("L")}L${xi(r[r.length - 1])} ${base}Z" fill="var(--stv)" opacity="${op}"/>`).join("");
+      s += `<line x1="${L}" x2="${W - R}" y1="${base}" y2="${base}" stroke="var(--rule)"/>` + fill(0, ni, .55) + fill(ni, n - 1, .25);
+      let lx = -1e9; // one label per run of >= 1.5 kW, skipped when it would overlap the previous one
+      runs(0, n - 1, i => (hq[i] >= 1.5 ? 1 : null)).forEach(r => {
+        const pk = r.reduce((a, i) => (hq[i] > hq[a] ? i : a), r[0]);
+        if (xi(pk) - lx < 90) return;
+        lx = xi(pk);
+        s += `<text x="${lx}" y="${base - bh + 10}" text-anchor="middle" font-size="10.5" fill="var(--ink)" stroke="var(--bg)" stroke-width="3" paint-order="stroke">${esc(tr("stoveKw", {v: nf(hq[pk])}))}</text>`;
+      });
+    }
+    s += `<g id="hv" style="display:none"><line id="hl" y1="${T0}" y2="${T0 + ph + (hasQ ? bh + 6 : 0)}" stroke="var(--mute)"/><circle id="hc" r="4" fill="var(--bg)" stroke="var(--ink)" stroke-width="2"/></g>`;
     svg.innerHTML = s;
     this.geo = {L, pw, n, ys, xi, cv, ni, evs};
   }
@@ -310,6 +325,7 @@ class HouseInertiaPanel extends HTMLElement {
     h += row(nz(z.set?.[i]) ? tr("set") : tr("ref"), nf(rf) + " °C");
     if (nz(qv)) h += row(tr("eq"), fmt(qv));
     if (nz(d.out?.[i])) h += row(tr("out"), nf(d.out[i]) + " °C");
+    if (nz(d.heat_kw?.[i])) h += `<br>${esc(tr("heatKw", {v: nf(d.heat_kw[i])}))}`;
     if (nz(z.heat?.[i])) h += row(tr("heat"), Math.round(z.heat[i] * 100) + " %");
     if (fut && nz(z.unc?.[i])) h += row(tr("unc"), "±" + nf(z.unc[i]) + " K");
     if (evl) h += `<br><span style="color:var(--mute)">${evl}</span>`;
