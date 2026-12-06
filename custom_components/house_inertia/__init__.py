@@ -1,0 +1,133 @@
+"""House inertia: the thermal inertia of each room, learnt from the recorder, and a 48 h projection in a panel.
+
+Hourly rows are kept in a rolling 120-day store (past the recorder's retention); the fit runs at start and nightly,
+the projection every 30 min and when the panel opens if older than 5 min.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass, field
+from datetime import timedelta
+import logging
+from pathlib import Path
+import time
+
+import voluptuous as vol
+
+from homeassistant.components import panel_custom, websocket_api
+from homeassistant.components.http import StaticPathConfig
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers.event import async_track_time_change, async_track_time_interval
+from homeassistant.loader import async_get_integration
+from homeassistant.util import dt as dt_util
+
+from . import data, model, panel
+from .config_flow import DOMAIN, labels
+
+_LOGGER = logging.getLogger(__name__)
+STATIC_URL = f"/{DOMAIN}_static/house-inertia.js"
+FRESH = 300  # s: a payload younger than this is sent as is when the panel opens
+
+
+@dataclass
+class Runtime:
+    cfg: dict
+    store: data.HourStore
+    t0: float = 0.0
+    cols: dict = field(default_factory=dict)
+    reports: dict = field(default_factory=dict)
+    payload: dict | None = None
+    built: float = 0.0
+    project: Callable[[], Awaitable[None]] | None = None
+
+
+async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+    rt = entry.runtime_data = Runtime({**entry.data, **entry.options}, data.HourStore(hass, entry.entry_id))
+    await _async_register_panel(hass)
+
+    async def fit(_now=None) -> None:
+        try:
+            rt.t0, rt.cols = await rt.store.async_update(model.columns(rt.cfg))
+            if rt.cols:
+                rt.reports = await hass.async_add_executor_job(
+                    model.analyse, rt.cols, rt.cfg, rt.t0, hass.config.latitude, hass.config.longitude, labels(hass, _lang(hass)))
+            await project()
+        except Exception:  # noqa: BLE001 - a failed night must not stop the next one
+            _LOGGER.exception("House inertia fit failed")
+
+    async def project(_now=None) -> None:
+        if not rt.reports:
+            return
+        try:
+            rt.payload = await _async_payload(hass, rt)
+            rt.built = time.time()
+        except Exception:  # noqa: BLE001
+            _LOGGER.exception("House inertia projection failed")
+
+    rt.project = project
+    entry.async_on_unload(async_track_time_change(hass, fit, hour=3, minute=30, second=0))
+    entry.async_on_unload(async_track_time_interval(hass, project, timedelta(minutes=30)))
+    entry.async_create_background_task(hass, fit(), "house_inertia first fit")
+    return True
+
+
+async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+    return True
+
+
+def _lang(hass: HomeAssistant) -> str:
+    return "fr" if (hass.config.language or "en").startswith("fr") else "en"
+
+
+async def _async_payload(hass: HomeAssistant, rt: Runtime) -> dict:
+    """The hourly columns brought to the last full hour, the forecast, the projection, then the 15-min past."""
+    cfg, lat, lon = rt.cfg, hass.config.latitude, hass.config.longitude
+    hour = time.time() // model.H * model.H
+    keys = model.columns(cfg)
+    n_h = int((hour - rt.t0) // model.H)
+    stored = len(next(iter(rt.cols.values()), []))
+    if n_h > stored:  # hours since the last fit, straight from the recorder
+        new = await data.async_series(hass, keys, rt.t0 + stored * model.H, n_h - stored)
+        rt.cols = {k: rt.cols.get(k, [None] * stored) + new[k] for k in keys}
+    forecast = await data.async_forecast(hass, cfg["weather"]) if cfg.get("weather") else []
+    tz = dt_util.get_default_time_zone()
+    hour_of = lambda ts: dt_util.utc_from_timestamp(ts).astimezone(tz).hour  # noqa: E731
+    proj = await hass.async_add_executor_job(model.project, rt.cols, cfg, rt.t0, rt.reports, forecast, lat, lon, hour_of)
+    now = time.time() // panel.STEP * panel.STEP
+    cols_q = await data.async_series(hass, keys, now - (panel.PAST + 1) * panel.STEP, panel.PAST + 1, panel.STEP)
+    return await hass.async_add_executor_job(
+        panel.payload, cfg, cols_q, now, rt.t0, rt.cols, rt.reports, proj, lat, lon, _lang(hass), labels(hass, _lang(hass)))
+
+
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/zones"})
+@websocket_api.async_response
+async def ws_zones(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
+    """The panel's payload; rebuilt first when older than FRESH."""
+    entries = hass.config_entries.async_loaded_entries(DOMAIN)
+    if not entries:
+        connection.send_error(msg["id"], "not_loaded", "House inertia is not loaded")
+        return
+    rt: Runtime = entries[0].runtime_data
+    if time.time() - rt.built > FRESH:
+        await rt.project()
+    if rt.payload is None:
+        connection.send_error(msg["id"], "not_ready", "The first fit is still running")
+        return
+    connection.send_result(msg["id"], rt.payload)
+
+
+async def _async_register_panel(hass: HomeAssistant) -> None:
+    """Websocket command, static file and sidebar panel, once per Home Assistant run."""
+    if hass.data.get(DOMAIN):
+        return
+    hass.data[DOMAIN] = True
+    websocket_api.async_register_command(hass, ws_zones)
+    await hass.http.async_register_static_paths(
+        [StaticPathConfig(STATIC_URL, str(Path(__file__).parent / "frontend" / "house-inertia.js"), False)])
+    version = (await async_get_integration(hass, DOMAIN)).version
+    await panel_custom.async_register_panel(
+        hass, webcomponent_name="house-inertia-panel", frontend_url_path="house-inertia",
+        module_url=f"{STATIC_URL}?v={version}", sidebar_title="Inertie" if _lang(hass) == "fr" else "Inertia",
+        sidebar_icon="mdi:home-thermometer-outline", require_admin=False, config={})

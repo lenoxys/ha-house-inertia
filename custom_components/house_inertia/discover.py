@@ -24,7 +24,7 @@ OUTSIDE_AREA = "jardin garden piscine pool exterieur outdoor terrasse"
 TECHNICAL = ("boiler chaudiere buffer ballon tank flow depart vorlauf ruecklauf retour solar solaire collecteur "
              "water eau cpu battery batterie spa ups soil")
 SIDE = "wc toilette toilettes toilet"          # a toilet probe is not the room's temperature
-OUTDOOR_SENSOR = "outdoor exterieur aussen aussentemperatur outside"
+OUTDOOR_SENSOR = "outdoor exterieur exterieure aussen aussentemperatur outside"
 STOVE = "poele stove cheminee fireplace insert"
 OPENING = {"door", "window", "opening", "garage_door"}
 HEATER = "chauffage heater radiateur"

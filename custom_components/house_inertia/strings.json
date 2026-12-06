@@ -22,7 +22,8 @@
     },
     "abort": {
       "already_configured": "[%key:common::config_flow::abort::single_instance_allowed%]",
-      "no_zone": "No room with a thermometer or a thermostat was found. Assign them to areas first."
+      "no_zone": "No room with a thermometer or a thermostat was found. Assign them to areas first.",
+      "no_outdoor": "No outdoor temperature sensor and no weather entity: the model needs one of them."
     }
   },
   "options": {
@@ -47,7 +48,8 @@
       "no_zone": "Select at least one room."
     },
     "abort": {
-      "no_zone": "No room with a thermometer or a thermostat was found. Assign them to areas first."
+      "no_zone": "No room with a thermometer or a thermostat was found. Assign them to areas first.",
+      "no_outdoor": "No outdoor temperature sensor and no weather entity: the model needs one of them."
     }
   }
 }

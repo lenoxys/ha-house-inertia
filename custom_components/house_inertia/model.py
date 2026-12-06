@@ -644,6 +644,8 @@ def project(cols: dict, cfg: dict, t0: float, reports: dict, forecast: list[dict
         if t is None or tp is None:
             continue
         temps_f, teqs, used = [t], [], []
+        known = [v for v in set_f if v is not None]
+        floor = min(min(known), t) if known else None
         last = n + steps - 1
         for k in range(n - 1, last):
             if heat:
@@ -664,6 +666,11 @@ def project(cols: dict, cfg: dict, t0: float, reports: dict, forecast: list[dict
             nxt = _step(m, z, k, t, tp)
             if nxt is None:
                 break
+            if not heat and floor is not None:
+                # a setpoint but no heat source the fit could see (a thermostatic valve that is always a little
+                # open...): the room is regulated anyway, it does not cool below where it is now (or its setpoint)
+                # ponytail: a crude floor; a modelled valve opening would replace it
+                nxt = max(nxt, floor)
             teqs.append(equilibrium(m, z, k + 1, nxt))
             used.append(z["U"][heat][k] / umax if heat and umax else 0.0)
             tp, t = t, nxt

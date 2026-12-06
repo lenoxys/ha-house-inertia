@@ -190,6 +190,8 @@ class HouseInertiaConfigFlow(_Diagnosis, ConfigFlow, domain=DOMAIN):
         await self._diagnose()
         if not self._cfg["zones"]:
             return self.async_abort(reason="no_zone")
+        if not self._cfg["outdoor"] and not self._cfg["weather"]:
+            return self.async_abort(reason="no_outdoor")
         return self._confirm_form()
 
     async def async_step_confirm(self, user_input: dict[str, Any]) -> ConfigFlowResult:
@@ -207,6 +209,8 @@ class HouseInertiaOptionsFlow(_Diagnosis, OptionsFlow):
         await self._diagnose()
         if not self._cfg["zones"]:
             return self.async_abort(reason="no_zone")
+        if not self._cfg["outdoor"] and not self._cfg["weather"]:
+            return self.async_abort(reason="no_outdoor")
         return self._confirm_form()
 
     async def async_step_confirm(self, user_input: dict[str, Any]) -> ConfigFlowResult:
