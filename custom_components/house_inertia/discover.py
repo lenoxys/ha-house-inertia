@@ -231,11 +231,13 @@ def finish(cfg: dict, probe_series: list | None, zone_series: dict[str, list]) -
         z = next(z for z in cfg["zones"] if z["name"] == zone)
         central["zone"] = zone
         z["setpoint"] = z["setpoint"] or central["climate"]
-        # the probe is the circuit's own reference and leads the room's sensors (battery ones report hours late):
-        # it becomes the zone's thermometer, the user may keep the other one
+        # the probe replaces a whole-degree thermometer; a decimal one stays (on real data the ÖkoFEN probe, by the
+        # stove, fits worse: 24 h error 1.0 K vs 0.4 K), the probe offered as the other choice
         if z["temp"] != probe:
-            questions.append({"key": f"temp:{zone}", "options": [probe, z["temp"]], "default": probe})
-            z["temp"] = probe
+            keep = zone_series_has_decimals(zone_series[zone])
+            questions.append({"key": f"temp:{zone}", "options": [z["temp"], probe] if keep else [probe, z["temp"]],
+                              "default": z["temp"] if keep else probe})
+            z["temp"] = z["temp"] if keep else probe
     if cfg["stove"] is None:
         sp = probe if probe else None
         if not sp:
@@ -307,7 +309,8 @@ if __name__ == "__main__":
     info = finish(cfg, probe, series)
     assert cfg["central"]["zone"] == "Salon" and "probe" not in cfg["central"] and cfg["stove"] == {"probe": "sensor.okofen_raumtemp_ist"}
     assert z["Salon"]["setpoint"] == "climate.salon_trv"
-    assert z["Salon"]["temp"] == "sensor.okofen_raumtemp_ist" and info["questions"][0]["key"] == "temp:Salon"
+    assert info["questions"][0]["key"] == "temp:Salon" and info["questions"][0]["default"] == z["Salon"]["temp"]
+    assert "sensor.okofen_raumtemp_ist" in info["questions"][0]["options"]
     junk = {"zones": [{"name": "Garage", "temp": "g", "setpoint": None}], "central": None, "stove": {"entity": "x"}}
     assert finish(junk, None, {"Garage": [35.0] * 48})["dropped"] == {"Garage": 35.0} and junk["zones"] == []
     print("discover self-check ok")
