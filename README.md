@@ -1,5 +1,7 @@
 # House inertia
 
+> Experimental (0.1.x): the per-room figures need 2 to 4 weeks of data; rooms not reliable yet are greyed out in the panel.
+
 Home Assistant integration that learns the thermal inertia of each room from the recorder and shows, in a
 sidebar panel, the deviation to the setpoint over the last 24 h and a 48 h projection with its uncertainty.
 
