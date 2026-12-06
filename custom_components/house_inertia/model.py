@@ -696,7 +696,7 @@ def analyse(cols: dict, cfg: dict, t0: float, lat: float, lon: float, labels: di
     reports = {}
     for i, zone in enumerate(cfg["zones"]):
         if progress:  # (done fraction, zone name) for a progress bar
-            progress(i / max(len(cfg["zones"]), 1), zone["name"])
+            progress(i / (len(cfg["zones"]) + grey), zone["name"])
         others = {nm: v for nm, v in temps.items() if nm != zone["name"]}
         z = zone_series(g, cols, zone, others)
         _sun_shape(z, g, lon)
@@ -759,6 +759,8 @@ def analyse(cols: dict, cfg: dict, t0: float, lat: float, lon: float, labels: di
         if grey:
             _pick_grey(rep, z, fit, n, held, label)
     if grey:
+        if progress:
+            progress(len(cfg["zones"]) / (len(cfg["zones"]) + 1), "_house")
         reports["_house"] = _house(g, cols, cfg, 0, n)
     return reports
 
@@ -1141,7 +1143,9 @@ if __name__ == "__main__":
     g = globals_(cols, cfg, t0, H, 47.2, -1.55)
     assert 30 <= sum(g["stove"]) <= 30 * 6, sum(g["stove"])
     started = time.time()
-    reps = analyse(cols, cfg, t0, 47.2, -1.55)
+    steps = []
+    reps = analyse(cols, cfg, t0, 47.2, -1.55, progress=lambda f, z: steps.append((f, z)))
+    assert [z for _, z in steps] == [z["name"] for z in cfg["zones"]] + ["_house"] and steps[0][0] == 0 and steps[-1][0] < 1, steps  # the bar moves forward
     rep, house = reps["Room"], reps["_house"]
     print(f"analyse {time.time() - started:.0f} s; true tau {true_tau:.1f}; Room {rep['kind']} tau {rep['tau']} err24 "
           f"arx {rep.get('err24_arx')} grey {rep.get('err24_grey')}; house", {k: v for k, v in house.items() if k != "model"})

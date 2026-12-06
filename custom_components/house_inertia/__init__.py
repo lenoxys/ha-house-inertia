@@ -52,6 +52,7 @@ class Runtime:
     timers: dict = field(default_factory=dict)  # room -> cancel of its pending preheat
     applied: dict = field(default_factory=dict)  # room -> the last preheat sent {at, temperature}
     reschedule: Callable[[], None] | None = None
+    progress: dict | None = None  # while a fit runs without a payload yet: {step, done 0..1, zone}
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
@@ -60,16 +61,24 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     # the last fit, kept so that a restart shows the panel and the entities at once instead of refitting (minutes)
     fits = Store(hass, 1, f"{DOMAIN}.{entry.entry_id}.fit")
 
+    def step(name: str, done: float, zone: str | None = None) -> None:  # also called from the executor thread
+        rt.progress = {"step": name, "done": round(done, 2), "zone": zone}
+
     async def fit(_now=None) -> None:
         try:
+            step("history", 0.02)
             rt.t0, rt.cols = await rt.store.async_update(model.columns(rt.cfg))
             if rt.cols:
                 rt.reports = await hass.async_add_executor_job(
-                    model.analyse, rt.cols, rt.cfg, rt.t0, hass.config.latitude, hass.config.longitude, labels(hass, _lang(hass)))
+                    model.analyse, rt.cols, rt.cfg, rt.t0, hass.config.latitude, hass.config.longitude, labels(hass, _lang(hass)),
+                    True, lambda f, z: step("house" if z == "_house" else "fit", 0.1 + 0.85 * f, None if z == "_house" else z))
                 await fits.async_save({"at": time.time(), "cfg": rt.cfg, "reports": rt.reports})
+            step("projection", 0.96)
             await project()
         except Exception:  # noqa: BLE001 - a failed night must not stop the next one
             _LOGGER.exception("House inertia fit failed")
+        finally:
+            rt.progress = None
 
     async def start() -> None:
         """At start: the saved fit when it is recent and for the same configuration, else a new fit."""
@@ -177,7 +186,8 @@ async def ws_zones(hass: HomeAssistant, connection: websocket_api.ActiveConnecti
     if time.time() - rt.built > FRESH:
         await rt.project()
     if rt.payload is None:
-        connection.send_error(msg["id"], "not_ready", "The first fit is still running")
+        # the first fit is running: where it is, for the panel's progress bar
+        connection.send_result(msg["id"], {"computing": rt.progress or {"step": "start", "done": 0.0, "zone": None}})
         return
     connection.send_result(msg["id"], rt.payload)
 

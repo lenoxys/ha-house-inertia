@@ -5,7 +5,7 @@ const T = {
   fr: {
     title: "L'inertie, c'est l'espace entre ce que la maison reçoit et ce qu'elle ressent",
     intro: "Une seule courbe : l'écart à la consigne. La bande colorée montre où la pièce <b style=\"color:var(--warm)\">se charge</b> (elle va encore monter) ou <b style=\"color:var(--cool)\">restitue</b> (elle va encore baisser). À droite de « maintenant », c'est une projection.",
-    loading: "Chargement…", err: "Impossible de charger les données.", computing: "Premier calcul en cours (quelques minutes après le démarrage)…",  empty: "Aucune zone configurée.",
+    steps: {start: "Démarrage", history: "Lecture de l'historique", fit: "Calcul de la pièce {z}", house: "Bilan de la maison", projection: "Projection sur 48 h"}, loading: "Chargement…", err: "Impossible de charger les données.", computing: "Premier calcul en cours…",  empty: "Aucune zone configurée.",
     now: "maintenant", set: "consigne", ref: "référence", outFrame: "équilibre hors cadre",
     lanes: {stove: "Poêle", heat: "Chauffage", setpoint: "Consigne", open: "Ouvertures", sun: "Soleil"},
     learn: "apprentissage {n}/{m} h", aria: "Écart de température à la consigne, 24 h passées et 48 h projetées",
@@ -29,7 +29,7 @@ const T = {
   en: {
     title: "Inertia is the gap between what the house receives and what it feels",
     intro: "A single curve: the deviation from the setpoint. The coloured band shows where the room is <b style=\"color:var(--warm)\">charging</b> (it will still rise) or <b style=\"color:var(--cool)\">releasing</b> (it will still fall). Right of “now” is a projection.",
-    loading: "Loading…", err: "Could not load the data.", computing: "First calculation running (a few minutes after start-up)…",  empty: "No zone configured.",
+    steps: {start: "Starting", history: "Reading the history", fit: "Fitting room {z}", house: "House energy balance", projection: "48 h projection"}, loading: "Loading…", err: "Could not load the data.", computing: "First calculation running…",  empty: "No zone configured.",
     now: "now", set: "setpoint", ref: "reference", outFrame: "equilibrium off the chart",
     lanes: {stove: "Stove", heat: "Heating", setpoint: "Setpoint", open: "Openings", sun: "Sun"},
     learn: "learning {n}/{m} h", aria: "Temperature deviation from the setpoint, past 24 h and projected 48 h",
@@ -173,12 +173,13 @@ class HouseInertiaPanel extends HTMLElement {
     if (!this._hass || this._busy) return;
     this._busy = true;
     try {
-      this.data = await this._hass.connection.sendMessagePromise({type: "house_inertia/zones"});
-      this.state = this.data?.zones?.length ? "ok" : "empty";
+      const r = await this._hass.connection.sendMessagePromise({type: "house_inertia/zones"});
+      if (r?.computing) { this.prog = r.computing; this.state = "computing"; }
+      else { this.data = r; this.state = this.data?.zones?.length ? "ok" : "empty"; }
     } catch (e) { this.state = e?.code === "not_ready" ? "computing" : "err"; }
     this._busy = false;
     this.render();
-    if (this.state === "computing") setTimeout(() => this.poll(), 30000);
+    if (this.state === "computing") setTimeout(() => this.poll(), 3000);
   }
   zone() {
     const zs = this.data?.zones || [];
@@ -192,6 +193,11 @@ class HouseInertiaPanel extends HTMLElement {
     const ok = this.state === "ok", z = ok && this.zone();
     this.$("msg").hidden = ok; this.$("fig").hidden = !ok;
     this.$("msg").textContent = tr(this.state === "ok" ? "loading" : this.state);
+    if (this.state === "computing" && this.prog) {  // where the first fit is: a bar and its step
+      const p = this.prog, label = (T[LANG].steps[p.step] || p.step).replace("{z}", p.zone || "");
+      this.$("msg").innerHTML = `<progress max="1" value="${Number(p.done) || 0}" style="width:min(420px,80%);height:10px"></progress>`
+        + `<div>${esc(label)} · ${Math.round((Number(p.done) || 0) * 100)} %</div>`;
+    }
     ["lg", "kp", "res"].forEach(id => (this.$(id).hidden = !ok));
     const h = ok && this.data.house, r0 = v => v == null ? "–" : nf(v, 0);
     const a = (ok && this.data.advice) || {}, hm = t => new Date(t * 1000).toLocaleTimeString(LANG, {hour: "2-digit", minute: "2-digit"});
