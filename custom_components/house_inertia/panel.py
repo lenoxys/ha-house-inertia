@@ -75,7 +75,8 @@ def payload(cfg: dict, cols_q: dict, now: float, t0_h: float, cols_h: dict, repo
     stove_h = g_h["stove"]
     stove_q = None
     if stove_h:
-        stove_q = [stove_h[k] if 0 <= (k := int((t - STEP / 2 - t0_h) // M.H)) < n_h else None for t in ts[:PAST + 1]]
+        # the current hour is not detected yet: it keeps the last detected one
+        stove_q = [stove_h[min(k, n_h - 1)] if (k := int((t - STEP / 2 - t0_h) // M.H)) >= 0 else None for t in ts[:PAST + 1]]
     g = M.globals_(cols_q, cfg, ts[0] - STEP, STEP, lat, lon, stove_q)
     out = [_r(v, 1) for v in g["out"]] + [_r(v, 1) for v in future(proj["out"])]
     sun = [_r(v) for v in g["sun"]] + [_r(v) for v in future(proj["sun"])]
