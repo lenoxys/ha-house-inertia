@@ -157,7 +157,7 @@ class _Diagnosis:
         """Form field name of a question (the key itself for the stove, a labelled one for a thermometer)."""
         if key in ("stove", "grid"):
             return key
-        return f"{WORDS[self._lang]['temp']} {key[5:]}"
+        return f"🌡 {key[5:]}"  # a room's name has no translation key: a language-free label fits any UI language
 
     def _confirm_form(self, errors: dict[str, str] | None = None) -> ConfigFlowResult:
         names = [z["name"] for z in self._cfg["zones"]]
