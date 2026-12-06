@@ -218,7 +218,7 @@ class HouseInertiaPanel extends HTMLElement {
         p.push(tr("q") + " " + (T[LANG].quality[f.quality] || "–") + (nz(f.err24) ? `, ${tr("e24")}${f.held_out ? T[LANG].held : ""} ${nf(f.err24)} K` : ""));
         if (nz(f.hours)) p.push(tr("used", {n: f.hours}));
       }
-      (f.effects || []).forEach(e => p.push(`${e.label} ${sg(e.k)} K` + (e.kind === "neighbour" ? ` (${T[LANG].nbr})` : "")));
+      (f.effects || []).forEach(e => p.push(`${e.label} ${sg(e.k)} K/h` + (e.kind === "neighbour" ? ` (${T[LANG].nbr})` : "")));
       if (f.none?.length) p.push(tr("noEff", {l: f.none.map(e => e.label).join(", ")}));
       if (f.stove === "masked") p.push(T[LANG].masked);
       s = p.join(" · ");

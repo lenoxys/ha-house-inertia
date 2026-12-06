@@ -76,7 +76,7 @@ def _report(cfg: dict, reports: dict, info: dict, cols: dict, lang: str) -> str:
         elif r.get("state") == "unidentifiable":
             head += " · " + w["unid"]
         lines = [head]
-        lines += [f"- ✓ {w['heats']} : {e['label']} {_f(e['k'], 1, lang) if e['k'] < 0 else '+' + _f(e['k'], 1, lang)} K"
+        lines += [f"- ✓ {w['heats']} : {e['label']} {_f(e['k'], 1, lang) if e['k'] < 0 else '+' + _f(e['k'], 1, lang)} K/h"
                   for e in r.get("effects", [])]
         lines += [f"- ✗ {w['none']} : {e['label']}" for e in r.get("none", [])]
         blocks.append("\n".join(lines))

@@ -172,6 +172,8 @@ def _x(z: dict, names: list[str], k: int, t: float, tp: float) -> list[float] | 
 def _taus(a: float, r: float) -> tuple[float, float] | None:
     """Slow and fast time constants (h) from the poles of z^2 - (1 - a + r) z + r, None when not a stable,
     non-oscillating pair."""
+    if a < 1e-4:  # no loss to the outside (tau of years): rounding makes the poles look stable
+        return None
     b = 1 - a + r
     disc = b * b - 4 * r
     if disc < 0:
@@ -551,10 +553,11 @@ def analyse(cols: dict, cfg: dict, t0: float, lat: float, lon: float, labels: di
         for i, nm in enumerate(names):
             if z["kind"][nm] == "sun_shape":
                 continue
-            # the effect at a typical "full" input: 95th percentile of the hours it is on
+            # K/h the room gains from a typical "full" input (95th percentile of the hours it is on; a neighbour 1 K
+            # warmer). The equilibrium gain (/ a) reads absurd for a slow room (+200 K for a stove that never stops).
             typical = 1.0 if z["kind"][nm] == "neighbour" else _p95([_u(z, nm, k, z["temp"][k]) for k in fit["rows"]])
             effects.append({"name": nm, "label": nm[3:] if nm.startswith("nb:") else label(nm), "kind": z["kind"][nm],
-                            "k": round((bb[2 + i] + bb[2 + p + i]) / bb[0] * typical, 2),
+                            "k": round((bb[2 + i] + bb[2 + p + i]) * typical, 2),
                             "t": round(_sum_t(fit["f"], i, z["sign"].get(nm, 1)), 1)})
         rep.update({
             "state": "ready" if usable >= MIN_DAYS * 24 else "learning",
