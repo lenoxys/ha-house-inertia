@@ -32,7 +32,11 @@
     "abort": {
       "already_configured": "[%key:common::config_flow::abort::single_instance_allowed%]",
       "no_zone": "No room with a thermometer or a thermostat was found. Assign them to areas first.",
-      "no_outdoor": "No outdoor temperature sensor and no weather entity: the model needs one of them."
+      "no_outdoor": "No outdoor temperature sensor and no weather entity: the model needs one of them.",
+      "failed": "The diagnosis failed: {error}. Details are in Settings → System → Logs (house_inertia)."
+    },
+    "progress": {
+      "diagnose": "Reading the last 10 days of history, then testing every room and heat source. This takes 1 to 3 minutes; the bar shows how far it is."
     }
   },
   "options": {
@@ -67,7 +71,11 @@
     },
     "abort": {
       "no_zone": "No room with a thermometer or a thermostat was found. Assign them to areas first.",
-      "no_outdoor": "No outdoor temperature sensor and no weather entity: the model needs one of them."
+      "no_outdoor": "No outdoor temperature sensor and no weather entity: the model needs one of them.",
+      "failed": "The diagnosis failed: {error}. Details are in Settings → System → Logs (house_inertia)."
+    },
+    "progress": {
+      "diagnose": "Reading the last 10 days of history, then testing every room and heat source. This takes 1 to 3 minutes; the bar shows how far it is."
     }
   },
   "entity": {

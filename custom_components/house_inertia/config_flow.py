@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
+import logging
+
 import time
 from typing import Any
 
@@ -19,6 +22,8 @@ DAYS = 10
 MIN_EFFECT = 0.05  # K/h
 
 # The few words of the report (the form texts live in strings.json / translations).
+_LOGGER = logging.getLogger(__name__)
+
 WORDS = {
     "fr": {
         "title": "Inertie maison", "probe": "sonde", "err": "erreur 24 h", "learning": "apprentissage {h}/{n} h",
@@ -114,15 +119,52 @@ class _Diagnosis:
     _report_md: str
     _lang: str
 
+    _task: asyncio.Task | None = None
+    _error: str | None = None
+
+    def _step(self, value: float) -> None:
+        """Move the progress bar (0..1); callable from the executor thread."""
+        if hasattr(self, "async_update_progress"):  # HA 2024.8+
+            self.hass.loop.call_soon_threadsafe(self.async_update_progress, round(min(max(value, 0.0), 1.0), 2))
+
+    async def _progress(self, step_id: str) -> ConfigFlowResult:
+        """The diagnosis as a background task behind a progress bar (a reverse proxy may cut a request after 60-90 s,
+        and the diagnosis reads 10 days of history and fits every room). A failure ends with its own message."""
+        if self._task is None:
+            self._error = None
+            self._task = self.hass.async_create_task(self._diagnose())
+        if not self._task.done():
+            return self.async_show_progress(  # type: ignore[attr-defined]
+                step_id=step_id, progress_action="diagnose", progress_task=self._task)
+        task, self._task = self._task, None
+        if (err := task.exception()) is not None:
+            _LOGGER.error("House inertia diagnosis failed", exc_info=err)
+            self._error = f"{type(err).__name__}: {err}"
+            return self.async_show_progress_done(next_step_id="failed")  # type: ignore[attr-defined]
+        return self.async_show_progress_done(next_step_id="confirm")  # type: ignore[attr-defined]
+
+    async def async_step_failed(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        return self.async_abort(reason="failed", description_placeholders={"error": self._error or "?"})  # type: ignore[attr-defined]
+
+    def _checked_form(self) -> ConfigFlowResult:
+        if not self._cfg["zones"]:
+            return self.async_abort(reason="no_zone")  # type: ignore[attr-defined]
+        if not self._cfg["outdoor"] and not self._cfg["weather"]:
+            return self.async_abort(reason="no_outdoor")  # type: ignore[attr-defined]
+        return self._confirm_form()
+
     async def _diagnose(self) -> None:
         hass = self.hass
         lang = "fr" if hass.config.language.startswith("fr") else "en"
+        self._step(0.02)
         cfg, self._questions = discover.discover(*_registries(hass))
         probe = (cfg["central"] or {}).get("probe")
         t0 = int(time.time() // 3600 * 3600) - DAYS * 86400
         n = DAYS * 24
         want = model.columns(cfg) | ({f"num:{probe}"} if probe else set())
+        self._step(0.05)
         cols = await data.async_series(hass, want, t0, n)
+        self._step(0.3)
         zone_series = {z["name"]: cols.get(f"num:{z['temp']}", [None] * n) for z in cfg["zones"]}
         info = discover.finish(cfg, cols.get(f"num:{probe}") if probe else None, zone_series)
         asked = {q["key"] for q in info["questions"]}
@@ -134,11 +176,14 @@ class _Diagnosis:
         if missing:
             cols.update(await data.async_series(hass, missing, t0, n))
         try:
-            reports = await hass.async_add_executor_job(
-                model.analyse, cols, cfg, t0, hass.config.latitude, hass.config.longitude, labels(hass, lang), False)  # ARX only: fast
-        except Exception:  # noqa: BLE001 - the report is informative, never block the setup on it
+            self._step(0.35)
+            reports = await hass.async_add_executor_job(  # ARX only: fast
+                model.analyse, cols, cfg, t0, hass.config.latitude, hass.config.longitude, labels(hass, lang), False,
+                lambda done, _zone: self._step(0.35 + 0.6 * done))
+        except Exception as err:  # noqa: BLE001 - the report is informative, never block the setup on it
+            _LOGGER.warning("House inertia: the diagnosis fit failed, report without it", exc_info=True)
             reports = {}
-            info["failed"] = True
+            info["failed"] = f"{type(err).__name__}: {err}"
         try:
             st = (cfg["stove"] or {}).get("probe")
             heat = cols.get(f"heating:{cfg['central']['climate']}") if cfg["central"] else None
@@ -146,7 +191,7 @@ class _Diagnosis:
         except Exception:  # noqa: BLE001
             info["stove_hours"] = "?"
         self._cfg = cfg
-        self._report_md = _report(cfg, reports, info, cols, lang) + (f"\n\n⚠ {WORDS[lang]['failed']}" if info.get("failed") else "")
+        self._report_md = _report(cfg, reports, info, cols, lang) + (f"\n\n⚠ {WORDS[lang]['failed']} ({info['failed']})" if info.get("failed") else "")
         self._lang = lang
 
     def _label(self, entity_id: str) -> str:
@@ -209,16 +254,13 @@ class HouseInertiaConfigFlow(_Diagnosis, ConfigFlow, domain=DOMAIN):
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         if self._async_current_entries():
             return self.async_abort(reason="already_configured")
-        if user_input is None:  # nothing to fill: the submit button starts the diagnosis
+        if user_input is None and self._task is None:  # nothing to fill: the submit button starts the diagnosis
             return self.async_show_form(step_id="user")
-        await self._diagnose()
-        if not self._cfg["zones"]:
-            return self.async_abort(reason="no_zone")
-        if not self._cfg["outdoor"] and not self._cfg["weather"]:
-            return self.async_abort(reason="no_outdoor")
-        return self._confirm_form()
+        return await self._progress("user")
 
-    async def async_step_confirm(self, user_input: dict[str, Any]) -> ConfigFlowResult:
+    async def async_step_confirm(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        if user_input is None:
+            return self._checked_form()
         if not user_input["zones"]:
             return self._confirm_form({"zones": "no_zone"})
         return self.async_create_entry(title=WORDS[self._lang]["title"], data=self._final_cfg(user_input))
@@ -228,16 +270,13 @@ class HouseInertiaOptionsFlow(_Diagnosis, OptionsFlow):
     """Run the diagnosis again and replace the configuration (stored in entry.data, then reload)."""
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        if user_input is None:
+        if user_input is None and self._task is None:
             return self.async_show_form(step_id="init")
-        await self._diagnose()
-        if not self._cfg["zones"]:
-            return self.async_abort(reason="no_zone")
-        if not self._cfg["outdoor"] and not self._cfg["weather"]:
-            return self.async_abort(reason="no_outdoor")
-        return self._confirm_form()
+        return await self._progress("init")
 
-    async def async_step_confirm(self, user_input: dict[str, Any]) -> ConfigFlowResult:
+    async def async_step_confirm(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        if user_input is None:
+            return self._checked_form()
         if not user_input["zones"]:
             return self._confirm_form({"zones": "no_zone"})
         self.hass.config_entries.async_update_entry(self.config_entry, data=self._final_cfg(user_input))

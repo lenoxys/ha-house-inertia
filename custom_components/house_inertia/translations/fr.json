@@ -32,7 +32,11 @@
     "abort": {
       "already_configured": "[%key:common::config_flow::abort::single_instance_allowed%]",
       "no_zone": "Aucune pièce avec un thermomètre ou un thermostat. Rattachez-les d'abord à des zones.",
-      "no_outdoor": "Ni sonde de température extérieure ni entité météo : le calcul a besoin de l'une des deux."
+      "no_outdoor": "Ni sonde de température extérieure ni entité météo : le calcul a besoin de l'une des deux.",
+      "failed": "Le diagnostic a échoué : {error}. Détails dans Paramètres → Système → Journaux (house_inertia)."
+    },
+    "progress": {
+      "diagnose": "Lecture des 10 derniers jours d'historique, puis test de chaque pièce et source de chaleur. Cela prend 1 à 3 minutes ; la barre montre l'avancement."
     }
   },
   "options": {
@@ -67,7 +71,11 @@
     },
     "abort": {
       "no_zone": "Aucune pièce avec un thermomètre ou un thermostat. Rattachez-les d'abord à des zones.",
-      "no_outdoor": "Ni sonde de température extérieure ni entité météo : le calcul a besoin de l'une des deux."
+      "no_outdoor": "Ni sonde de température extérieure ni entité météo : le calcul a besoin de l'une des deux.",
+      "failed": "Le diagnostic a échoué : {error}. Détails dans Paramètres → Système → Journaux (house_inertia)."
+    },
+    "progress": {
+      "diagnose": "Lecture des 10 derniers jours d'historique, puis test de chaque pièce et source de chaleur. Cela prend 1 à 3 minutes ; la barre montre l'avancement."
     }
   },
   "entity": {

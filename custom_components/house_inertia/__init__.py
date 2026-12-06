@@ -21,6 +21,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.dispatcher import async_dispatcher_send
+from homeassistant.helpers.storage import Store
 from homeassistant.helpers.event import async_track_point_in_time, async_track_time_change, async_track_time_interval
 from homeassistant.loader import async_get_integration
 from homeassistant.util import dt as dt_util
@@ -31,6 +32,7 @@ from .config_flow import DOMAIN, labels
 _LOGGER = logging.getLogger(__name__)
 STATIC_URL = f"/{DOMAIN}_static/house-inertia.js"
 FRESH = 300  # s: a payload younger than this is sent as is when the panel opens
+FIT_MAX_AGE = 26 * 3600  # s: a saved fit younger than this is used at start (the nightly fit renews it)
 PLATFORMS = [Platform.SENSOR, Platform.BINARY_SENSOR, Platform.SWITCH]
 SIGNAL = f"{DOMAIN}_update"  # sent after each projection: the entities read the new advice
 
@@ -55,6 +57,8 @@ class Runtime:
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     rt = entry.runtime_data = Runtime({**entry.data, **entry.options}, data.HourStore(hass, entry.entry_id))
     await _async_register_panel(hass)
+    # the last fit, kept so that a restart shows the panel and the entities at once instead of refitting (minutes)
+    fits = Store(hass, 1, f"{DOMAIN}.{entry.entry_id}.fit")
 
     async def fit(_now=None) -> None:
         try:
@@ -62,9 +66,24 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             if rt.cols:
                 rt.reports = await hass.async_add_executor_job(
                     model.analyse, rt.cols, rt.cfg, rt.t0, hass.config.latitude, hass.config.longitude, labels(hass, _lang(hass)))
+                await fits.async_save({"at": time.time(), "cfg": rt.cfg, "reports": rt.reports})
             await project()
         except Exception:  # noqa: BLE001 - a failed night must not stop the next one
             _LOGGER.exception("House inertia fit failed")
+
+    async def start() -> None:
+        """At start: the saved fit when it is recent and for the same configuration, else a new fit."""
+        saved = await fits.async_load() or {}
+        if saved.get("cfg") == rt.cfg and time.time() - saved.get("at", 0) < FIT_MAX_AGE:
+            try:
+                rt.t0, rt.cols = await rt.store.async_update(model.columns(rt.cfg))
+                rt.reports = saved["reports"]
+                await project()
+                if rt.payload is not None:
+                    return
+            except Exception:  # noqa: BLE001 - an unreadable saved fit: fit again
+                _LOGGER.warning("House inertia: saved fit unusable, fitting again", exc_info=True)
+        await fit()
 
     async def project(_now=None) -> None:
         if not rt.reports:
@@ -110,7 +129,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     entry.async_on_unload(async_track_time_change(hass, fit, hour=3, minute=30, second=0))
     entry.async_on_unload(async_track_time_interval(hass, project, timedelta(minutes=30)))
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
-    entry.async_create_background_task(hass, fit(), "house_inertia first fit")
+    entry.async_create_background_task(hass, start(), "house_inertia start")
     return True
 
 

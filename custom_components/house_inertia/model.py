@@ -683,7 +683,8 @@ def _fit_zone(z: dict, lo: int, hi: int, neighbours: list[str]) -> dict | None:
     return best
 
 
-def analyse(cols: dict, cfg: dict, t0: float, lat: float, lon: float, labels: dict | None = None, grey: bool = True) -> dict:
+def analyse(cols: dict, cfg: dict, t0: float, lat: float, lon: float, labels: dict | None = None, grey: bool = True,
+            progress=None) -> dict:
     """The fit of every zone from hourly columns starting at t0. See the contract for the report. With grey, a
     Kalman grey box competes with the ARX per zone (the lower 24 h free-run error on the held-out week wins) and
     reports["_house"] is the energy balance of the circuit-heated house."""
@@ -693,7 +694,9 @@ def analyse(cols: dict, cfg: dict, t0: float, lat: float, lon: float, labels: di
     n = g["n"]
     temps = {zz["name"]: cols[f"num:{zz['temp']}"] for zz in cfg["zones"]}
     reports = {}
-    for zone in cfg["zones"]:
+    for i, zone in enumerate(cfg["zones"]):
+        if progress:  # (done fraction, zone name) for a progress bar
+            progress(i / max(len(cfg["zones"]), 1), zone["name"])
         others = {nm: v for nm, v in temps.items() if nm != zone["name"]}
         z = zone_series(g, cols, zone, others)
         _sun_shape(z, g, lon)
@@ -1172,6 +1175,12 @@ if __name__ == "__main__":
     room2 = advice(cols, cfg2, t0, reps, pr, 47.2, -1.55, lambda ts: int(ts // H) % 24)["zones"]["Room"]
     print("preheat", room2)
     assert 0 < room2["lead_h"] <= PREHEAT_MAX and room2["comfort"] == 20.0 and room2["preheat"] < room2["start"], room2
+    # a fit saved as JSON (restart) projects and advises the same
+    import json
+    reps_j = json.loads(json.dumps(reps))
+    pr_j = project(cols, cfg, t0, reps_j, [], 47.2, -1.55, hour_of=lambda ts: int(ts // H) % 24)
+    assert pr_j["zones"]["Room"]["temp"] == room["temp"], "saved fit projects differently"
+    assert advice(cols, cfg, t0, reps_j, pr_j, 47.2, -1.55, lambda ts: int(ts // H) % 24)["restart"] == adv["restart"]
     few = {k: v[:60] for k, v in cols.items()}
     assert analyse(few, cfg, t0, 47.2, -1.55, grey=False)["Room"]["state"] == "learning"
     print("ok tau", rep["tau"], "fast", rep["tau_fast"], "err24", rep["err24"], rep["quality"], "stove", rep["stove"],
