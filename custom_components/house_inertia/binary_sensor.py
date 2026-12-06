@@ -7,8 +7,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
-from . import _lang
-from .sensor import NAMES, Base
+from .sensor import Base
 
 
 class Cold(Base, BinarySensorEntity):
@@ -29,5 +28,4 @@ class Cold(Base, BinarySensorEntity):
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEntitiesCallback) -> None:
-    w = NAMES[_lang(hass)]
-    add([Cold(entry, "cold", w["cold"].format(z=z["name"]), z["name"]) for z in entry.runtime_data.cfg["zones"]])
+    add([Cold(entry, "cold", z["name"]) for z in entry.runtime_data.cfg["zones"]])

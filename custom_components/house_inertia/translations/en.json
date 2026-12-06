@@ -59,5 +59,32 @@
       "no_zone": "No room with a thermometer or a thermostat was found. Assign them to areas first.",
       "no_outdoor": "No outdoor temperature sensor and no weather entity: the model needs one of them."
     }
+  },
+  "entity": {
+    "sensor": {
+      "restart": {
+        "name": "Advised restart"
+      },
+      "stove": {
+        "name": "Stove: circuit heat saved"
+      },
+      "tau": {
+        "name": "House inertia"
+      },
+      "zone_tau": {
+        "name": "{zone} inertia"
+      },
+      "zone_min": {
+        "name": "{zone} expected minimum"
+      },
+      "zone_back": {
+        "name": "{zone} back to setpoint"
+      }
+    },
+    "binary_sensor": {
+      "zone_cold": {
+        "name": "{zone} cold expected"
+      }
+    }
   }
 }

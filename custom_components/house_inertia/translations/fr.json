@@ -59,5 +59,32 @@
       "no_zone": "Aucune pièce avec un thermomètre ou un thermostat. Rattachez-les d'abord à des zones.",
       "no_outdoor": "Ni sonde de température extérieure ni entité météo : le calcul a besoin de l'une des deux."
     }
+  },
+  "entity": {
+    "sensor": {
+      "restart": {
+        "name": "Relance conseillée"
+      },
+      "stove": {
+        "name": "Poêle : chaleur de circuit évitée"
+      },
+      "tau": {
+        "name": "Inertie maison"
+      },
+      "zone_tau": {
+        "name": "{zone} inertie"
+      },
+      "zone_min": {
+        "name": "{zone} minimum prévu"
+      },
+      "zone_back": {
+        "name": "{zone} retour à la consigne"
+      }
+    },
+    "binary_sensor": {
+      "zone_cold": {
+        "name": "{zone} froid prévu"
+      }
+    }
   }
 }

@@ -13,15 +13,8 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
-from . import SIGNAL, _lang
-from .config_flow import DOMAIN
+from . import SIGNAL
 
-NAMES = {
-    "fr": {"restart": "Relance conseillée", "stove": "Poêle : chaleur de circuit évitée", "house": "Inertie maison",
-           "tau": "{z} inertie", "min": "{z} minimum prévu", "back": "{z} retour à la consigne", "cold": "{z} froid prévu"},
-    "en": {"restart": "Advised restart", "stove": "Stove: circuit heat saved", "house": "House inertia",
-           "tau": "{z} inertia", "min": "{z} expected minimum", "back": "{z} back to setpoint", "cold": "{z} cold expected"},
-}
 
 
 def _ts(v: float | None) -> datetime | None:
@@ -32,11 +25,15 @@ class Base:
     """Mixin of the sensors and binary sensors: reads entry.runtime_data on each projection; value(rt) is None when nothing reliable is known."""
 
     _attr_should_poll = False
+    _attr_has_entity_name = True
 
-    def __init__(self, entry: ConfigEntry, key: str, name: str, zone: str | None = None) -> None:
+    def __init__(self, entry: ConfigEntry, key: str, zone: str | None = None) -> None:
         self._entry, self._zone = entry, zone
         self._attr_unique_id = f"{entry.entry_id}_{zone or 'house'}_{key}"
-        self._attr_name = name
+        # names from the translations (entity.<platform>.<key>), the room as a placeholder
+        self._attr_translation_key = f"zone_{key}" if zone else key
+        if zone:
+            self._attr_translation_placeholders = {"zone": zone}
 
     @property
     def rt(self):
@@ -127,11 +124,8 @@ class Back(Base, SensorEntity):
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEntitiesCallback) -> None:
-    w = NAMES[_lang(hass)]
-    ents: list[Base] = [Restart(entry, "restart", w["restart"]), Stove(entry, "stove", w["stove"]),
-                        House(entry, "tau", w["house"])]
+    ents: list[Base] = [Restart(entry, "restart"), Stove(entry, "stove"), House(entry, "tau")]
     for z in entry.runtime_data.cfg["zones"]:
         n = z["name"]
-        ents += [Tau(entry, "tau", w["tau"].format(z=n), n), Minimum(entry, "min", w["min"].format(z=n), n),
-                 Back(entry, "back", w["back"].format(z=n), n)]
+        ents += [Tau(entry, "tau", n), Minimum(entry, "min", n), Back(entry, "back", n)]
     add(ents)

@@ -1,30 +1,77 @@
-# House inertia
+<p align="center"><img src="docs/images/icon.png" width="96" alt=""></p>
 
-[![Open your Home Assistant instance and open a repository inside the Home Assistant Community Store.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=lenoxys&repository=ha-house-inertia&category=integration)
+<h1 align="center">House inertia</h1>
 
-> Experimental (0.1.x): the per-room figures need 2 to 4 weeks of data; rooms not reliable yet are greyed out in the panel.
+<p align="center"><b>Know how your house really behaves: how fast each room cools down, when to restart the heating,
+and which room will be cold tonight, learnt from the data Home Assistant already records.</b></p>
 
-Home Assistant integration that learns the thermal inertia of each room from the recorder and shows, in a
-sidebar panel, the deviation to the setpoint over the last 24 h and a 48 h projection with its uncertainty.
+<p align="center">
+<a href="https://my.home-assistant.io/redirect/hacs_repository/?owner=lenoxys&repository=ha-house-inertia&category=integration"><img src="https://my.home-assistant.io/badges/hacs_repository.svg" alt="Open in HACS"></a>
+</p>
 
-- **Setup:** Settings → Devices & services → Add → *House inertia*. The diagnosis finds the rooms (areas with a
-  thermometer or a thermostat), the outdoor sensor, the weather, a central heating circuit and the stove, tests
-  them on the last 10 days and only asks what the data cannot decide. *Configure* runs it again.
-- **Model:** per room, a second-order linear model (ARX) fitted on hourly means, inputs kept only when they act;
-  slow time constant τ, equilibrium temperature, error measured on held-out days (IEA EBC Annex 58 ST3b).
-  The first fit comes after 72 h; it is considered learnt after 14 days. Hourly data is kept 120 days.
-- **Grey box:** per zone a stochastic two-node model (room, mass) with an unknown-heat state (stove, people) is
-  fitted by Kalman maximum likelihood then on its 24 h free-run error (`greybox.py`); it replaces the ARX for a zone
-  when its held-out 24 h error is lower. The whole circuit-heated house is fitted the same way with energies in kW:
-  the circuit's kW/K from the buffer's energy balance (burner 25 kW, 4 probes, solar circuit), the electricity of the
-  grid meter less the metered heaters; it reports UA, C, tau and the kWh of oil, circuit, electricity, sun and stove.
-  The stove's estimated kW is a band under the panel's chart.
-- **Panel:** *Inertie / Inertia* in the sidebar.
-- **Advice** (every 30 min, from the house's grey box and the weather forecast): the latest restart of the circuit
-  that keeps the house's usual temperature at the wake-up hour, with and without the stove, and the circuit heat the
-  stove saves tonight; per reliable room its minimum before the wake-up and the hours back to its setpoint. Shown in
-  the panel and as entities (*Relance conseillée*, *Poêle : chaleur de circuit évitée*, *Inertie maison*, per room
-  *inertie*, *minimum prévu*, *retour à la consigne*, *froid prévu* under the cold threshold). Nothing is written to
-  the heating: automations decide. Wake-up hour and cold threshold are set in the diagnosis.
+![The panel: the deviation to the setpoint over the last 24 h and a 48 h projection with the weather forecast](docs/images/panel.png)
 
-Check on a real installation (read only): `uv run --with websockets python scripts/check_real.py .env [days]`.
+## Why
+
+A house is not a thermostat. Stop the heating and the walls keep giving heat back for hours; light a stove and the
+room keeps rising long after it goes out. That lag, the **inertia**, decides when your heating should restart, how
+early it may stop and whether the bedroom will be warm at 7 am. House inertia measures it, room by room, without any
+new hardware.
+
+## What you get
+
+- **A sidebar panel** showing, per room, the deviation to the setpoint over the last 24 h and **projected 48 h ahead**
+  with the weather forecast, its uncertainty band, and whether the room is *charging* (it will keep rising) or
+  *releasing* (it will keep falling).
+- **Events on the timeline:** stove fires (detected from the data, no sensor needed), heating, setpoint changes,
+  doors and windows, sun.
+- **The energy balance of the house:** heat loss (W/K), thermal capacity (kWh/K), time constant, and how much heat
+  came from the heating circuit, electricity, the stove and the sun.
+- **Advice every 30 minutes**, as entities you can use in your own automations:
+
+  | Entity | What it tells you |
+  |---|---|
+  | Advised restart | The latest time to restart the heating and still have the usual temperature at wake-up, with and without the stove |
+  | Stove: circuit heat saved | How much heating the stove saves tonight (kWh) |
+  | House inertia | The house's time constant, heat loss and capacity |
+  | *Room* inertia | The room's time constant |
+  | *Room* expected minimum | The lowest temperature expected before wake-up, and when |
+  | *Room* back to setpoint | Hours until the room is back within 0.5 °C of its setpoint |
+  | *Room* cold expected | On when the room will fall under your cold threshold before wake-up |
+
+  Nothing is written to your heating: you stay in control, automations decide.
+
+![A room: the projection and the effect of each heat source](docs/images/room.png)
+
+## Setup in one click, no form to fill
+
+1. Install with the HACS button above, then restart Home Assistant.
+2. Settings → Devices & services → **Add integration** → *House inertia*.
+3. The **diagnosis** finds your rooms (areas with a thermometer or a thermostat), the best thermometer of each, the
+   outdoor sensor, the weather, a central heating circuit and a stove, then tests them on your last 10 days. It shows
+   what each heat source does to each room and only asks what the data cannot decide, with the best guess selected.
+   You set your wake-up time and the cold threshold.
+
+The first results come after 3 days of history; a room is considered learnt after 14 days. Rooms that are not reliable
+yet are greyed out instead of showing a wrong number. *Configure* runs the diagnosis again.
+
+## How it works
+
+The methods follow the IEA EBC Annex 58 guidelines on building thermal identification ([notes](docs/research.md)):
+
+- **Per room:** a second-order linear model fitted on hourly means. An input (radiators, electric heater, stove, sun,
+  doors, neighbour rooms) is kept only when it measurably acts; the error is measured on held-out days and graded
+  (good, fair, not reliable yet).
+- **Per room and for the whole house:** a stochastic grey-box model (air, thermal mass and an unknown heat state for
+  the stove and people), fitted by Kalman maximum likelihood. With a buffer tank and a burner signal, the heating
+  circuit's power comes from the buffer's energy balance, so the house's figures are in real kW and kWh.
+- **Projection:** outdoor temperature and clouds from the forecast, the sun's position, your setpoint and stove
+  habits, the heating emulated as a thermostat.
+
+Hourly data is kept for 120 days, past the recorder's retention. Everything runs locally, in pure Python, with no
+dependency.
+
+## Status
+
+Experimental: the figures improve with weeks of data, and a house heated by a thermostat in a single room is hard to
+read in that very room. Issues and feedback are welcome.
