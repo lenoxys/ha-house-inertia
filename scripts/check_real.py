@@ -163,7 +163,9 @@ async def main():
           f"(without the stove {hm_(adv.get('restart_nostove'))}), wake temp {adv.get('wake_temp')}, holds until "
           f"{hm_(adv.get('holds_until'))}, stove saves {adv.get('stove_kwh')} kWh")
     for name, a in adv["zones"].items():
-        print(f"  {name}: min {a['min']} at {hm_(a['at'])}, cold {a['cold']}, back in {a['back_h']} h, tau {a['tau']}")
+        print(f"  {name}: min {a.get('min')} at {hm_(a.get('at'))}, cold {a.get('cold')}, back in {a.get('back_h')} h, tau {a['tau']}"
+              + (f", preheat {hm_(a['preheat'])} ({a['lead_h']} h) for {a['comfort']} at {hm_(a['start'])}" if a.get("preheat") else ""))
+    print("buffer", cfg.get("buffer"), "grid", cfg.get("grid"), "schedules", {z["name"]: z.get("schedule") for z in cfg["zones"] if z.get("schedule")})
 
 
 if __name__ == "__main__":

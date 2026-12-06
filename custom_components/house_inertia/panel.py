@@ -159,7 +159,7 @@ def payload(cfg: dict, cols_q: dict, now: float, t0_h: float, cols_h: dict, repo
             "events": events, "zones": zones, "heat_kw": heat_kw,
             # the circuit-heated house as a whole: energy balance over the fit window
             # (hidden while its time constant sits on the fit's bound: not identified yet)
-            "house": {k: v for k, v in h.items() if k in ("ua", "c", "tau", "hours", "kwh", "zones")}
+            "house": {k: v for k, v in h.items() if k in ("ua", "c", "tau", "hours", "kwh", "zones", "kw", "loss_k_per_h_10k")}
             if (h := reports.get("_house")) and h.get("tau") and h["tau"] < 500 else None}
 
 

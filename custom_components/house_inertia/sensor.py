@@ -88,7 +88,9 @@ class House(Base, SensorEntity):
     @property
     def extra_state_attributes(self):
         h = self.rt.reports.get("_house") or {}
-        return {"loss_w_per_k": h.get("ua"), "capacity_kwh_per_k": h.get("c"), "kwh": h.get("kwh"), "hours": h.get("hours")}
+        kw = h.get("kw")  # without a known power (no buffer, no grid meter) only the K/h figure means something
+        return {"loss_k_per_h_10k": h.get("loss_k_per_h_10k"), "loss_w_per_k": h.get("ua") if kw else None,
+                "capacity_kwh_per_k": h.get("c") if kw else None, "kwh": h.get("kwh") if kw else None, "hours": h.get("hours")}
 
 
 class Tau(Base, SensorEntity):

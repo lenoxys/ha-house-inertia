@@ -491,7 +491,7 @@ def _house(g: dict, cols: dict, cfg: dict, lo: int, hi: int) -> dict | None:
     buf = None
     if g.get("buffer"):
         circ = [None if None in (f, fl, t) else f * max(fl - t, 0) for f, fl, t in zip(g["central"], g["flow"], z["temp"])]
-        buf = G.buffer_gain(g["buffer"], [None if v is None else v / G.BURNER_KW for v in g["burner_kw"]], circ, g["solar"])
+        buf = G.buffer_gain(g["buffer"], g["burner_kw"], circ, g["solar"], g["buffer_kwh_k"])
     m = _grey(z, lo, hi, buf["k"] if buf else None)
     if m is None:
         return None
@@ -514,6 +514,8 @@ def _house(g: dict, cols: dict, cfg: dict, lo: int, hi: int) -> dict | None:
     m.pop("flag")
     return {"ua": round(p["ua"] * 1000), "ci": round(p["ci"], 2), "cm": round(p["cm"], 1), "c": round(p["ci"] + p["cm"], 1),
             "tau": round(tau, 1), "tau_fast": round(fast, 2), "gains": {n: round(v, 3) for n, v in gain.items()},
+            # comparable without any power known (RoomMind's way): K/h lost at 10 K from outdoors
+            "loss_k_per_h_10k": round(10 / tau, 2), "kw": bool(buf or g.get("grid")),
             "buffer": buf and {k: round(v, 3) for k, v in buf.items()}, "hours": hi - lo, "kwh": e,
             "zones": [zz["name"] for zz in _house_zones(cfg)], "model": {k: v for k, v in m.items() if k != "xs"}}
 
@@ -552,6 +554,8 @@ def columns(cfg: dict) -> set[str]:
             keys.add(f"setpoint:{zone['setpoint']}")
         keys |= {f"{kind}:{e}" for e, kind in zone.get("sources", {}).items()}
         keys |= {f"on:{e}" for e in zone.get("openings", [])}
+        if zone.get("schedule"):
+            keys.add(f"on:{zone['schedule']}")
     if b := cfg.get("buffer"):
         keys |= {f"on:{b['burner']}"} | {f"num:{e}" for e in b["probes"] + [b.get("pump"), b.get("collector")] if e}
     if cfg.get("grid"):
@@ -585,6 +589,7 @@ def globals_(cols: dict, cfg: dict, t0: float, step: float, lat: float, lon: flo
         probes = [cols[f"num:{e}"] for e in b["probes"]]
         g["burner_kw"] = [None if v is None else v * b["kw"] for v in cols[f"on:{b['burner']}"]]
         g["buffer"] = [None if None in v else sum(v) / len(v) for v in zip(*probes)]
+        g["buffer_kwh_k"] = float(b.get("litres", 1000.0)) * G.WATER_KWH_K_L
         pump, coll, bot = (cols.get(f"num:{e}") if e else None for e in (b.get("pump"), b.get("collector"), b.get("bottom")))
         # solar proxy: pump % x (collector - buffer bottom)
         g["solar"] = [None if None in (p, c, t) else p / 100 * max(c - t, 0) for p, c, t in zip(pump, coll, bot)] \
@@ -963,29 +968,83 @@ def house_whatif(z: dict, x0: list[float], m: dict, fut: dict, caps: list[float]
     return temps, kwh
 
 
+PREHEAT_MAX = 6.0  # h: never start a room's heating earlier than this before its comfort block
+
+
+def comfort_block(set_f: list, on_f: list | None = None) -> tuple[int, int | None, float] | None:
+    """The next comfort block in the projected hours: (start index, index where the block before it ended or None,
+    comfort °C). From a schedule helper's on/off habit when there is one, else from the setpoint's steps (a rise of at
+    least 0.5 K starts a block, like an eco 18 -> comfort 20 schedule). None without a block ahead."""
+    known = [v for v in set_f if v is not None]
+    if on_f is not None:
+        comfort = [bool(v and v >= 0.5) for v in on_f]
+        temp = max([v for v, c in zip(set_f, comfort) if c and v is not None] or known or [None])
+    else:
+        if not known or max(known) - min(known) < 0.5:
+            return None
+        temp = max(known)
+        comfort = [v is not None and v >= temp - 0.25 for v in set_f]
+    start = next((j for j in range(1, len(comfort)) if comfort[j] and not comfort[j - 1]), None)
+    if start is None or temp is None:
+        return None
+    end = max((j for j in range(1, start) if comfort[j - 1] and not comfort[j]), default=None)
+    return start, end, temp
+
+
 def advice(cols: dict, cfg: dict, t0: float, reports: dict, pr: dict, lat: float, lon: float, hour_of,
            wake: float = 7.5, cold: float = 17.0) -> dict:
     """What the inertia says for tonight: the latest restart of the circuit that keeps the usual temperature at the
     wake-up hour (with and without the stove), the circuit's kWh the stove saves, and per reliable room its minimum
     before the wake-up, whether it falls under `cold`, and the hours until it is back within 0.5 K of its setpoint."""
     fts, out = pr["ts"], {"zones": {}}
-    wh = int(wake)
-    w = next((j for j, t in enumerate(fts) if hour_of(t) == wh), None)
+    n_h = len(next(iter(cols.values())))
+    hts = [t0 + k * H for k in range(n_h)]
+    zones = {zz["name"]: zz for zz in cfg["zones"]}
+
+    def block(name: str, zp: dict):
+        sch = zones.get(name, {}).get("schedule")
+        on = None
+        if sch and f"on:{sch}" in cols:
+            prof = hour_profile(hts, cols[f"on:{sch}"], hour_of, 7)  # ponytail: a daily habit of a weekly schedule
+            on = [prof[hour_of(t)] for t in fts]
+        return comfort_block(zp["set"], on)
+
+    c = (cfg.get("central") or {}).get("zone")
+    cb = block(c, pr["zones"][c]) if c in pr["zones"] else None
+    # the house's target hour: the central room's next comfort block, else the wake-up hour
+    w = cb[0] if cb else next((j for j, t in enumerate(fts) if hour_of(t) == int(wake)), None)
+    wh = hour_of(fts[w]) if w is not None else int(wake)
     for name, zp in pr["zones"].items():
         rep = reports.get(name) or {}
-        if rep.get("quality") not in ("A", "B") or w is None:
+        if rep.get("quality") not in ("A", "B"):
+            continue
+        out["zones"][name] = zadv = {"tau": rep.get("tau")}
+        blk = block(name, zp)
+        k = next((e["k"] for e in rep.get("effects", []) if e["name"] == zp.get("main")), None)
+        if blk and k and k > 0 and name != c:
+            # the heat the room lacks at the block's start with its setpoint held low until then, made up at the main
+            # source's full rate. ponytail: linear warm-up, the losses while heating ignored (a few % of a short lead)
+            s0 = blk[0]
+            before = zp["temp"][s0]
+            lead = min(max((blk[2] - before) / k, 0.0), PREHEAT_MAX) if before is not None else None
+            if lead is not None:
+                zadv.update({"start": fts[s0], "comfort": round(blk[2], 1), "lead_h": round(lead, 2),
+                             "preheat": fts[s0] - lead * H})
+        if w is None:
             continue
         night = [(v, t) for v, t in zip(zp["temp"][1:w + 2], fts) if v is not None]
         lo_ = min(night) if night else (None, None)
         back = next((j for j, (v, s) in enumerate(zip(zp["temp"], [zp["set"][0]] + list(zp["set"])))
                      if s is not None and v is not None and abs(v - s) <= 0.5), None) if any(zp["set"]) else None
-        out["zones"][name] = {"min": lo_[0] and round(lo_[0], 1), "at": lo_[1], "cold": lo_[0] is not None and lo_[0] < cold,
-                              "back_h": back, "tau": rep.get("tau")}
+        zadv.update({"min": lo_[0] and round(lo_[0], 1), "at": lo_[1], "cold": lo_[0] is not None and lo_[0] < cold,
+                     "back_h": back})
     h = reports.get("_house") or {}
     m = h.get("model")
     if not m or not h.get("tau") or h["tau"] >= 500 or w is None or "central" not in m["names"]:
         return out
     g = globals_(cols, cfg, t0, H, lat, lon)
+    if house_series(g, cols, cfg) is None:  # no room left on the circuit (options changed since the fit)
+        return out
     z, x0 = _house_start(g, cols, cfg, m)
     ts = g["ts"]
     hist = [v for v, t in zip(z["temp"][-7 * 24:], ts[-7 * 24:]) if v is not None and hour_of(t) == wh]
@@ -996,7 +1055,7 @@ def advice(cols: dict, cfg: dict, t0: float, reports: dict, pr: dict, lat: float
     fut = {"ts": fts[:w + 1], "out": pr["out"], "sun": pr["sun"], "flow": median(hot) if hot else 35.0,
            "habit": {nm: [(hour_profile(ts, z["U"][nm], hour_of, 7)[hour_of(t)] or 0.0) for t in fts[:w + 1]]
                      for nm in m["names"] if nm not in ("central", "sun")}}
-    eve = max([j for j in range(w) if hour_of(fts[j]) == EVENING] or [0])
+    eve = cb[1] if cb and cb[1] is not None else max([j for j in range(w) if hour_of(fts[j]) == EVENING] or [0])
 
     def run(r: float, stove: bool):  # off from the evening to r (hours after fts[0], quarter hours)
         caps = [1.0 if j < eve or j >= r else 0.0 if j + 1 <= r else (j + 1 - r) for j in range(w + 1)]
@@ -1057,7 +1116,7 @@ if __name__ == "__main__":
             fr = 0.0 if st else float(ta < sp)
             qc = fr * 0.4 * max(fl - ta, 0)
             burn = tb < 50 or (burn and tb < 60)
-            tb += (25.0 * burn - qc - draw) / G.BUFFER_KWH_K / 12
+            tb += (25.0 * burn - qc - draw) / (1000 * G.WATER_KWH_K_L) / 12
             q = qc + st * kw + s * 1.5 + 0.3
             ta, tm = ta + (hm * (tm - ta) + ua * (o - ta) + q + fkw) / ca / 12, tm + hm * (ta - tm) / cm / 12
             acc_t, acc_f, acc_b, acc_tb = acc_t + ta / 12, acc_f + fr / 12, acc_b + burn / 12, acc_tb + tb / 12
@@ -1104,6 +1163,15 @@ if __name__ == "__main__":
     assert adv["restart"] <= adv["restart_nostove"] or adv["stove_kwh"] >= 0, adv
     assert adv["stove_kwh"] > 0 and abs(adv["wake_temp"] - adv["target"]) <= 0.3, adv
     assert adv["wake"] - 24 * H < adv["restart"] <= adv["wake"], adv
+    assert comfort_block([18, 18, 20, 20, 18, 18, 20], None) == (2, None, 20)
+    assert comfort_block([20, 18, 18, 20], None) == (3, 1, 20)
+    assert comfort_block([19.5] * 5, None) is None
+    assert comfort_block([18, 18, 18, 20], [0, 0, 1, 1]) == (2, None, 20)
+    # the comfort step of a room that is not the central circuit's: its heating starts ahead of it
+    cfg2 = dict(cfg, central=dict(cfg["central"], zone=None))
+    room2 = advice(cols, cfg2, t0, reps, pr, 47.2, -1.55, lambda ts: int(ts // H) % 24)["zones"]["Room"]
+    print("preheat", room2)
+    assert 0 < room2["lead_h"] <= PREHEAT_MAX and room2["comfort"] == 20.0 and room2["preheat"] < room2["start"], room2
     few = {k: v[:60] for k, v in cols.items()}
     assert analyse(few, cfg, t0, 47.2, -1.55, grey=False)["Room"]["state"] == "learning"
     print("ok tau", rep["tau"], "fast", rep["tau_fast"], "err24", rep["err24"], rep["quality"], "stove", rep["stove"],

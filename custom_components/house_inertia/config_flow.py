@@ -155,8 +155,8 @@ class _Diagnosis:
 
     def _field(self, key: str) -> str:
         """Form field name of a question (the key itself for the stove, a labelled one for a thermometer)."""
-        if key == "stove":
-            return "stove"
+        if key in ("stove", "grid"):
+            return key
         return f"{WORDS[self._lang]['temp']} {key[5:]}"
 
     def _confirm_form(self, errors: dict[str, str] | None = None) -> ConfigFlowResult:
@@ -172,6 +172,12 @@ class _Diagnosis:
             schema[vol.Required(self._field(q["key"]), default=q["default"])] = selector.SelectSelector(
                 selector.SelectSelectorConfig(options=opts, mode=selector.SelectSelectorMode.DROPDOWN))
         prev = self.config_entry.data if isinstance(self, OptionsFlow) else {}
+        if self._cfg.get("buffer"):  # the buffer's balance needs the burner's power and the buffer's volume
+            pb = prev.get("buffer") or {}
+            schema[vol.Required("burner_kw", default=pb.get("kw", 25.0))] = selector.NumberSelector(
+                selector.NumberSelectorConfig(min=2, max=500, step=0.5, unit_of_measurement="kW", mode=selector.NumberSelectorMode.BOX))
+            schema[vol.Required("buffer_litres", default=pb.get("litres", 1000.0))] = selector.NumberSelector(
+                selector.NumberSelectorConfig(min=50, max=20000, step=50, unit_of_measurement="L", mode=selector.NumberSelectorMode.BOX))
         schema[vol.Required("wake", default=prev.get("wake", "07:30:00"))] = selector.TimeSelector()
         schema[vol.Required("cold", default=prev.get("cold", 17.0))] = selector.NumberSelector(
             selector.NumberSelectorConfig(min=10, max=22, step=0.5, unit_of_measurement="°C", mode=selector.NumberSelectorMode.BOX))
@@ -187,6 +193,8 @@ class _Diagnosis:
         if cfg["central"] and cfg["central"]["zone"] not in keep:
             cfg["central"]["zone"] = None
         cfg["wake"], cfg["cold"] = user_input["wake"], float(user_input["cold"])
+        if cfg.get("buffer"):
+            cfg["buffer"]["kw"], cfg["buffer"]["litres"] = float(user_input["burner_kw"]), float(user_input["buffer_litres"])
         return cfg
 
 

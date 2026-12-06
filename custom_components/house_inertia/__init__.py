@@ -19,9 +19,9 @@ from homeassistant.components import panel_custom, websocket_api
 from homeassistant.components.http import StaticPathConfig
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.dispatcher import async_dispatcher_send
-from homeassistant.helpers.event import async_track_time_change, async_track_time_interval
+from homeassistant.helpers.event import async_track_point_in_time, async_track_time_change, async_track_time_interval
 from homeassistant.loader import async_get_integration
 from homeassistant.util import dt as dt_util
 
@@ -31,7 +31,7 @@ from .config_flow import DOMAIN, labels
 _LOGGER = logging.getLogger(__name__)
 STATIC_URL = f"/{DOMAIN}_static/house-inertia.js"
 FRESH = 300  # s: a payload younger than this is sent as is when the panel opens
-PLATFORMS = [Platform.SENSOR, Platform.BINARY_SENSOR]
+PLATFORMS = [Platform.SENSOR, Platform.BINARY_SENSOR, Platform.SWITCH]
 SIGNAL = f"{DOMAIN}_update"  # sent after each projection: the entities read the new advice
 
 
@@ -46,6 +46,10 @@ class Runtime:
     advice: dict = field(default_factory=dict)
     built: float = 0.0
     project: Callable[[], Awaitable[None]] | None = None
+    preheat_on: set = field(default_factory=set)  # rooms whose preheat switch is on
+    timers: dict = field(default_factory=dict)  # room -> cancel of its pending preheat
+    applied: dict = field(default_factory=dict)  # room -> the last preheat sent {at, temperature}
+    reschedule: Callable[[], None] | None = None
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
@@ -69,11 +73,40 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             rt.payload = await _async_payload(hass, rt)
             rt.advice = rt.payload.get("advice") or {}
             rt.built = time.time()
+            reschedule()
             async_dispatcher_send(hass, SIGNAL)
         except Exception:  # noqa: BLE001
             _LOGGER.exception("House inertia projection failed")
 
-    rt.project = project
+    @callback
+    def reschedule() -> None:
+        """One timer per room whose switch is on: at its advised preheat, set its thermostat to the comfort setpoint.
+        Never the central circuit's thermostat (its setpoint is not a restart), never a room not reliable yet (no
+        advice), never earlier than model.PREHEAT_MAX before the block (the advice is bounded)."""
+        for cancel in rt.timers.values():
+            cancel()
+        rt.timers.clear()
+        central = (rt.cfg.get("central") or {}).get("climate")
+        now = time.time()
+        for z in rt.cfg["zones"]:
+            a = (rt.advice.get("zones") or {}).get(z["name"]) or {}
+            clim, at = z.get("setpoint"), a.get("preheat")
+            if z["name"] not in rt.preheat_on or not clim or clim == central or at is None or at <= now:
+                continue
+
+            async def fire(_now, name=z["name"], clim=clim, temp=a["comfort"]) -> None:
+                rt.timers.pop(name, None)
+                st = hass.states.get(clim)
+                if st and (st.attributes.get("temperature") or 0) >= temp:
+                    return  # already there (the schedule, or someone, was first)
+                await hass.services.async_call("climate", "set_temperature", {"entity_id": clim, "temperature": temp})
+                rt.applied[name] = {"at": time.time(), "temperature": temp}
+                async_dispatcher_send(hass, SIGNAL)
+
+            rt.timers[z["name"]] = async_track_point_in_time(hass, fire, dt_util.utc_from_timestamp(at))
+
+    rt.project, rt.reschedule = project, reschedule
+    entry.async_on_unload(lambda: [c() for c in rt.timers.values()])
     entry.async_on_unload(async_track_time_change(hass, fit, hour=3, minute=30, second=0))
     entry.async_on_unload(async_track_time_interval(hass, project, timedelta(minutes=30)))
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)

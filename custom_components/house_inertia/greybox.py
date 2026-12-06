@@ -17,9 +17,8 @@ from __future__ import annotations
 
 import math
 
-BUFFER_KWH_K = 1.163  # kWh per K of a 1000 L buffer (mean of its probes)
+WATER_KWH_K_L = 1.163e-3  # kWh per K and litre of water: a buffer's heat capacity is its volume x this
 HUBER = 3.0  # innovations beyond 3 sigma count linearly (robust likelihood) and open Qu's wide step
-BURNER_KW = 25.0  # single-stage oil burner, fuel input Hi (De Dietrich SFC 1025 FF): all of it goes to the buffer
 
 
 # --- small matrices -----------------------------------------------------------------------------------------------
@@ -282,9 +281,9 @@ def fit(y: list, u: list[list[float]], fixed: list[float | None], tau0: float = 
     return {"p": p, "gains": gains, "nll": val, "mspe": val2, "anchored": anchored, "taus": taus(p), "flag": flag}
 
 
-def buffer_gain(mean: list, burner: list, circuit: list, solar: list) -> dict | None:
-    """kW/K of the circuit proxy (fraction x (flow - room)) from the buffer's hourly energy balance:
-    C dTbuf = 25 kW x burner - K x circuit + S x solar proxy - (hot water + losses), least squares (centred).
+def buffer_gain(mean: list, burner: list, circuit: list, solar: list, kwh_k: float) -> dict | None:
+    """kW/K of the circuit proxy (fraction x (flow - room)) from the buffer's hourly energy balance (burner in kW,
+    kwh_k the buffer's heat capacity): C dTbuf = burner kW - K x circuit + S x solar proxy - (hot water + losses), least squares (centred).
     Hot water draws and losses are a constant (their mean); draws are noise around it.
     ponytail: hot water as a constant; an hour-of-day profile if the residuals repeat daily."""
     rows = []
@@ -292,7 +291,7 @@ def buffer_gain(mean: list, burner: list, circuit: list, solar: list) -> dict | 
         vals = [mean[k], mean[k + 1], burner[k], burner[k + 1], circuit[k], circuit[k + 1], solar[k], solar[k + 1]]
         if None in vals:
             continue
-        de = BUFFER_KWH_K * (mean[k + 1] - mean[k]) - BURNER_KW * (burner[k] + burner[k + 1]) / 2
+        de = kwh_k * (mean[k + 1] - mean[k]) - (burner[k] + burner[k + 1]) / 2
         rows.append(([(circuit[k] + circuit[k + 1]) / 2, (solar[k] + solar[k + 1]) / 2, 1.0], de))
     if len(rows) < 72 or sum(x[0] for x, _ in rows) <= 0:
         return None

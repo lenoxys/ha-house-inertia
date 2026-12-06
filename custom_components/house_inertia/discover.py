@@ -28,6 +28,15 @@ OUTDOOR_SENSOR = "outdoor exterieur exterieure aussen aussentemperatur outside"
 STOVE = "poele stove cheminee fireplace insert"
 OPENING = {"door", "window", "opening", "garage_door"}
 HEATER = "chauffage heater radiateur"
+BUFFER = "tampon buffer puffer pufferspeicher accumulateur accumulator"  # a buffer tank's device
+SOLAR = "solaire solar"                                                  # a solar circuit's device
+TANK = "ballon speicher tank storage"                                    # its probe in the tank
+COLLECTOR = "capteurs capteur collector kollektor kollektortemp"
+PUMP = "pompe pump pumpe"
+BURNER = "bruleur burner brenner"
+CASCADE = "cascade kaskade"
+SETPOINT_WORDS = "consigne soll setpoint target"
+GRID = "grid reseau linky papp tic ticmeter import maison house total apparente apparent"
 
 
 def _num(state: dict | None) -> float | None:
@@ -113,6 +122,9 @@ def discover(areas: list[dict], devices: list[dict], entities: list[dict], state
             "sources": sources,
             "openings": [e["entity_id"] for e in mine if dom(e) == "binary_sensor" and dclass(e) in OPENING
                          and not _has(words(e), SIDE)],
+            # a schedule helper of the room (in its area, or named after it): its on hours are the comfort blocks
+            "schedule": next((e["entity_id"] for e in ents if dom(e) == "schedule" and (
+                area_of(e) == a["area_id"] or _norm(a["name"]) in words(e))), None),
         })
     zones = [z for z in zones if z["temp"]]
 
@@ -140,17 +152,35 @@ def discover(areas: list[dict], devices: list[dict], entities: list[dict], state
     if stoves:
         questions.append({"key": "stove", "options": ["detection", *stoves], "default": "detection"})
 
-    # ---- energy: the buffer's burner and probes, its solar circuit (ÖkoFEN entity names), the house's grid meter
-    # ponytail: ÖkoFEN names only and a 25 kW burner; a config flow question when another installation needs it
-    ids = sorted(e["entity_id"] for e in ents)
-    first = lambda pat: next((i for i in ids if re.search(pat, i)), None)  # noqa: E731
-    probes = [p for p in (first(rf"^sensor\.\w*_{x}$") for x in ("pu_0_einschaltfuehler_ist", "pu_0_ausschaltfuehler_ist",
-                                                                   "ww_0_einschaltfuehler_ist", "sk_0_speichertemp_ist")) if p]
-    burner = first(r"^binary_sensor\.\w*(bruleur|burner)$")
-    buffer = {"burner": burner, "kw": 25.0, "probes": probes, "bottom": first(r"^sensor\.\w*_sk_0_speichertemp_ist$"),
-              "pump": first(r"^sensor\.\w*_sk_0_pumpe$"), "collector": first(r"^sensor\.\w*_sk_0_kollektortemp_ist$")} \
-        if burner and len(probes) >= 2 else None
-    grid = first(r"^sensor\.\w*(papp|linky)\w*$")
+    # ---- energy: a buffer tank (its device's probes), the burner that charges it, a solar circuit, the grid meter.
+    # Matched on device and entity names in several languages, not on one brand's entity ids.
+    def device_ents(words_: str) -> list[list[dict]]:
+        ds = sorted({e.get("device_id") for e in ents if e.get("device_id") and _has(_norm(
+            (dev.get(e["device_id"]) or {}).get("name_by_user") or (dev.get(e["device_id"]) or {}).get("name")), words_)})
+        return [[e for e in ents if e.get("device_id") == d] for d in ds]
+
+    def measured(es: list[dict], words_: str | None = None) -> list[str]:
+        return [e["entity_id"] for e in es if temp_sensor(e) and not _has(words(e), SETPOINT_WORDS)
+                and (words_ is None or _has(words(e), words_))]
+
+    tanks = [measured(es) for es in device_ents(BUFFER)]
+    probes = next((p for p in tanks if len(p) >= 2), [])
+    solar = next(iter(device_ents(SOLAR)), [])  # ponytail: the first solar circuit is the one charging the buffer
+    bottom = next(iter(measured(solar, TANK)), None)
+    pump = next((e["entity_id"] for e in solar if dom(e) == "sensor" and _has(words(e), PUMP)
+                 and _num(st.get(e["entity_id"])) is not None), None)
+    collector = next(iter(measured(solar, COLLECTOR)), None)
+    burner = next((e["entity_id"] for e in ents if dom(e) == "binary_sensor" and _has(words(e), BURNER)
+                   and not _has(words(e), CASCADE)), None)
+    buffer = {"burner": burner, "kw": 25.0, "litres": 1000.0, "probes": probes + ([bottom] if bottom else []),
+              "bottom": bottom, "pump": pump, "collector": collector} if burner and len(probes) >= 2 else None
+    grids = sorted((e for e in ents if dom(e) == "sensor" and not area_of(e) and _has(words(e), GRID)
+                    and (dclass(e) in ("power", "apparent_power") or attrs(e).get("unit_of_measurement") in ("W", "kW", "VA"))
+                    and _num(st.get(e["entity_id"])) is not None),
+                   key=lambda e: -_num(st[e["entity_id"]]) * (1000 if attrs(e).get("unit_of_measurement") == "kW" else 1))
+    grid = grids[0]["entity_id"] if grids else None
+    if len(grids) > 1:
+        questions.append({"key": "grid", "options": [e["entity_id"] for e in grids], "default": grid})
 
     cfg = {"outdoor": outs[0]["entity_id"] if outs else None, "weather": wx[0]["entity_id"] if wx else None,
            "central": central, "stove": None, "zones": zones, "buffer": buffer, "grid": grid}
@@ -164,6 +194,8 @@ def apply_answers(cfg: dict, answers: dict) -> dict:
             for z in cfg["zones"]:
                 if z["name"] == k[5:]:
                     z["temp"] = v
+        elif k == "grid":
+            cfg["grid"] = v
         elif k == "stove" and v != "detection":
             cfg["stove"] = {"entity": v}
     return cfg
@@ -258,7 +290,9 @@ if __name__ == "__main__":
          {"id": "ajx", "area_id": "salon", "name": "Ajax Salon"},
          {"id": "cs", "area_id": "bureau", "name": "Climate Sensor"},
          {"id": "aj2", "area_id": "bureau", "name": "Ajax Bureau A"}, {"id": "aj3", "area_id": "bureau", "name": "Ajax Bureau B"},
-         {"id": "okf", "area_id": None, "name": "OkoFEN"}, {"id": "fl", "area_id": "bureau", "name": "Floor"}]
+         {"id": "okf", "area_id": None, "name": "OkoFEN"}, {"id": "fl", "area_id": "bureau", "name": "Floor"},
+         {"id": "buf", "area_id": None, "name": "Buffer tank"}, {"id": "boil", "area_id": None, "name": "Boiler"},
+         {"id": "sol", "area_id": None, "name": "Solar circuit"}, {"id": "meter", "area_id": None, "name": "House meter"}]
 
     def E(eid, dev=None, area=None, dc=None):
         return {"entity_id": eid, "device_id": dev, "area_id": area, "original_device_class": dc,
@@ -276,7 +310,11 @@ if __name__ == "__main__":
             E("sensor.jardin_temperature", None, "jardin", "temperature"),
             E("sensor.okofen_aussentemperatur_ist", "okf", dc="temperature"), E("climate.okofen_hk1", "okf"),
             E("sensor.okofen_vorlauftemp_ist", "okf", dc="temperature"), E("sensor.okofen_raumtemp_ist", "okf", dc="temperature"),
-            E("weather.home"), E("input_boolean.poele_prevu")]
+            E("weather.home"), E("input_boolean.poele_prevu"),
+            E("sensor.tank_top", "buf", dc="temperature"), E("sensor.tank_bottom", "buf", dc="temperature"),
+            E("sensor.tank_top_target", "buf", dc="temperature"), E("binary_sensor.boiler_burner", "boil"),
+            E("sensor.solar_tank", "sol", dc="temperature"), E("sensor.solar_collector", "sol", dc="temperature"),
+            E("sensor.solar_pump", "sol"), E("sensor.grid_power", "meter", dc="power"), E("schedule.bureau_confort")]
     sts = [S("sensor.salon_trv_temperature", "21.5", **T), S("climate.salon_trv", "heat"),
            S("sensor.salon_ajax_temperature", "19", **T), S("sensor.bureau_sonde_temperature", "18.47", **T),
            S("sensor.bureau_a_temperature", "17.5", **T), S("sensor.bureau_b_temperature", "17.5", **T),
@@ -285,7 +323,10 @@ if __name__ == "__main__":
            S("sensor.jardin_temperature", "5.5", **T), S("sensor.okofen_aussentemperatur_ist", "3.6", **T),
            S("climate.okofen_hk1", "heat"), S("sensor.okofen_vorlauftemp_ist", "45.2", **T),
            S("sensor.okofen_raumtemp_ist", "20.4", **T), S("weather.home", "cloudy", supported_features=3, cloud_coverage=50),
-           S("input_boolean.poele_prevu", "off")]
+           S("input_boolean.poele_prevu", "off"), S("sensor.tank_top", "62.0", **T), S("sensor.tank_bottom", "41.5", **T),
+           S("sensor.tank_top_target", "65", **T), S("binary_sensor.boiler_burner", "off"), S("sensor.solar_tank", "40.1", **T),
+           S("sensor.solar_collector", "12.3", **T), S("sensor.solar_pump", "0"),
+           S("sensor.grid_power", "1460", device_class="power", unit_of_measurement="W")]
     cfg, q = discover(A, D, ents, sts)
     z = {z["name"]: z for z in cfg["zones"]}
     assert set(z) == {"Salon", "Bureau"}, z                                    # garden and empty area dropped
@@ -296,6 +337,11 @@ if __name__ == "__main__":
     assert cfg["central"] == {"climate": "climate.okofen_hk1", "flow": "sensor.okofen_vorlauftemp_ist", "zone": None,
                               "probe": "sensor.okofen_raumtemp_ist"}
     assert cfg["outdoor"] == "sensor.okofen_aussentemperatur_ist" and cfg["weather"] == "weather.home"
+    assert cfg["buffer"] == {"burner": "binary_sensor.boiler_burner", "kw": 25.0, "litres": 1000.0, "bottom": "sensor.solar_tank",
+                             "probes": ["sensor.tank_top", "sensor.tank_bottom", "sensor.solar_tank"],
+                             "pump": "sensor.solar_pump", "collector": "sensor.solar_collector"}, cfg["buffer"]
+    assert cfg["grid"] == "sensor.grid_power", cfg["grid"]
+    assert z["Bureau"]["schedule"] == "schedule.bureau_confort" and z["Salon"]["schedule"] is None
     assert {x["key"] for x in q} >= {"stove"} and all(x["default"] == z[x["key"][5:]]["temp"] for x in q if x["key"] != "stove"), q
     # a tie between two good thermometers asks
     ents2 = [e for e in ents if e["entity_id"] != "sensor.bureau_sonde_temperature"]

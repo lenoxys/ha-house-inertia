@@ -12,12 +12,17 @@
           "zones": "Rooms",
           "stove": "Stove signal",
           "wake": "Wake-up time",
-          "cold": "Cold threshold"
+          "cold": "Cold threshold",
+          "burner_kw": "Burner power",
+          "buffer_litres": "Buffer tank volume",
+          "grid": "House electricity meter"
         },
         "data_description": {
           "zones": "Uncheck a room to leave it out.",
           "wake": "The circuit's restart is advised so that the house is at its usual temperature at this hour.",
-          "cold": "A room expected under this temperature before the wake-up turns its 'cold expected' sensor on."
+          "cold": "A room expected under this temperature before the wake-up turns its 'cold expected' sensor on.",
+          "burner_kw": "The heat the burner puts into the buffer when it runs (its rated output).",
+          "buffer_litres": "Used with the burner to turn the buffer's temperatures into kWh."
         }
       }
     },
@@ -43,12 +48,17 @@
           "zones": "Rooms",
           "stove": "Stove signal",
           "wake": "Wake-up time",
-          "cold": "Cold threshold"
+          "cold": "Cold threshold",
+          "burner_kw": "Burner power",
+          "buffer_litres": "Buffer tank volume",
+          "grid": "House electricity meter"
         },
         "data_description": {
           "zones": "Uncheck a room to leave it out.",
           "wake": "The circuit's restart is advised so that the house is at its usual temperature at this hour.",
-          "cold": "A room expected under this temperature before the wake-up turns its 'cold expected' sensor on."
+          "cold": "A room expected under this temperature before the wake-up turns its 'cold expected' sensor on.",
+          "burner_kw": "The heat the burner puts into the buffer when it runs (its rated output).",
+          "buffer_litres": "Used with the burner to turn the buffer's temperatures into kWh."
         }
       }
     },
@@ -84,6 +94,11 @@
     "binary_sensor": {
       "zone_cold": {
         "name": "{zone} cold expected"
+      }
+    },
+    "switch": {
+      "zone_preheat": {
+        "name": "{zone} preheat"
       }
     }
   }

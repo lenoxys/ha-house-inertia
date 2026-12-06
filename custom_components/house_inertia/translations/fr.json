@@ -12,12 +12,17 @@
           "zones": "Pièces",
           "stove": "Signal du poêle",
           "wake": "Heure du lever",
-          "cold": "Seuil de froid"
+          "cold": "Seuil de froid",
+          "burner_kw": "Puissance du brûleur",
+          "buffer_litres": "Volume du ballon tampon",
+          "grid": "Compteur électrique de la maison"
         },
         "data_description": {
           "zones": "Décochez une pièce pour l'écarter.",
           "wake": "La relance conseillée du circuit vise la température habituelle de la maison à cette heure.",
-          "cold": "Une pièce prévue sous cette température avant le lever active son capteur « froid prévu »."
+          "cold": "Une pièce prévue sous cette température avant le lever active son capteur « froid prévu ».",
+          "burner_kw": "La chaleur que le brûleur apporte au ballon quand il tourne (sa puissance nominale).",
+          "buffer_litres": "Sert, avec le brûleur, à convertir les températures du ballon en kWh."
         }
       }
     },
@@ -43,12 +48,17 @@
           "zones": "Pièces",
           "stove": "Signal du poêle",
           "wake": "Heure du lever",
-          "cold": "Seuil de froid"
+          "cold": "Seuil de froid",
+          "burner_kw": "Puissance du brûleur",
+          "buffer_litres": "Volume du ballon tampon",
+          "grid": "Compteur électrique de la maison"
         },
         "data_description": {
           "zones": "Décochez une pièce pour l'écarter.",
           "wake": "La relance conseillée du circuit vise la température habituelle de la maison à cette heure.",
-          "cold": "Une pièce prévue sous cette température avant le lever active son capteur « froid prévu »."
+          "cold": "Une pièce prévue sous cette température avant le lever active son capteur « froid prévu ».",
+          "burner_kw": "La chaleur que le brûleur apporte au ballon quand il tourne (sa puissance nominale).",
+          "buffer_litres": "Sert, avec le brûleur, à convertir les températures du ballon en kWh."
         }
       }
     },
@@ -84,6 +94,11 @@
     "binary_sensor": {
       "zone_cold": {
         "name": "{zone} froid prévu"
+      }
+    },
+    "switch": {
+      "zone_preheat": {
+        "name": "{zone} préchauffage"
       }
     }
   }
