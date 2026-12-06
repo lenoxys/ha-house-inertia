@@ -91,7 +91,8 @@ def payload(cfg: dict, cols_q: dict, now: float, t0_h: float, cols_h: dict, repo
 
     temps_q = {z["name"]: cols_q[f"num:{z['temp']}"] for z in cfg["zones"]}
     zones = []
-    for zone in cfg["zones"]:
+    # reliable rooms first, the ones not reliable yet (quality C) last
+    for zone in sorted(cfg["zones"], key=lambda zz: (reports.get(zz["name"]) or {}).get("quality") not in ("A", "B")):
         name, rep = zone["name"], reports.get(zone["name"]) or {}
         p = proj["zones"].get(name) or {}
         temp = temps_q[name]
@@ -155,7 +156,11 @@ def payload(cfg: dict, cols_q: dict, now: float, t0_h: float, cols_h: dict, repo
         by = {int(t // M.H): v for t, v in zip(heat["ts"], heat["kw"])}
         heat_kw = [_r(by.get(int((t - STEP / 2) // M.H)), 1) for t in ts]
     return {"now": now, "start": start, "step": STEP, "n": n, "now_index": PAST, "out": out, "sun": sun,
-            "events": events, "zones": zones, "heat_kw": heat_kw}
+            "events": events, "zones": zones, "heat_kw": heat_kw,
+            # the circuit-heated house as a whole: energy balance over the fit window
+            # (hidden while its time constant sits on the fit's bound: not identified yet)
+            "house": {k: v for k, v in h.items() if k in ("ua", "c", "tau", "hours", "kwh", "zones")}
+            if (h := reports.get("_house")) and h.get("tau") and h["tau"] < 500 else None}
 
 
 if __name__ == "__main__":

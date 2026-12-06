@@ -21,6 +21,8 @@ const T = {
     quality: {A: "bonne", B: "moyenne", C: "pas encore fiable"}, nbr: "pièce voisine", held: " (7 jours réservés)", masked: "poêle : heures exclues du calcul", fastTau: "rapide",
     resLearn: "Apprentissage en cours : {n}/{m} h de données.", resNone: "Non identifiable : les données ne permettent pas encore de caler un modèle.",
     stoveKw: "Poêle ~{v} kW", heatKw: "Poêle / apports ~{v} kW",
+    house: "Ancienne maison", hLoss: "pertes {v} W/K", hC: "capacité {v} kWh/K", hTau: "inertie {v} h",
+    hKwh: "sur {d} jours : pertes {loss} kWh · poêle {stove} · électricité {grid} · circuit fioul {circuit} · soleil {sun}",
     q: "qualité", e24: "erreur à 24 h", used: "{n} h utilisées", noEff: "sans effet : {l}",
   },
   en: {
@@ -42,13 +44,15 @@ const T = {
     quality: {A: "good", B: "fair", C: "not reliable yet"}, nbr: "neighbour room", held: " (7 held-out days)", masked: "stove: hours left out of the fit", fastTau: "fast",
     resLearn: "Learning: {n}/{m} h of data so far.", resNone: "Not identifiable: the data cannot yet support a model.",
     stoveKw: "Stove ~{v} kW", heatKw: "Stove / other heat ~{v} kW",
+    house: "Circuit-heated house", hLoss: "loss {v} W/K", hC: "capacity {v} kWh/K", hTau: "inertia {v} h",
+    hKwh: "over {d} days: loss {loss} kWh · stove {stove} · electricity {grid} · oil circuit {circuit} · sun {sun}",
     q: "quality", e24: "error at 24 h", used: "{n} h used", noEff: "no effect: {l}",
   },
 };
 const TYPES = ["stove", "heat", "setpoint", "open", "sun"];
 const EVC = {stove: "var(--stv)", heat: "var(--warm)", setpoint: "var(--ppl)", open: "var(--cool)", sun: "var(--sun)"};
 const QC = {A: "#2b8a3e", B: "#e0a100", C: "#d63a3a"};
-const unsure = z => z.fit?.quality === "C"; // tau and equilibrium are not trustworthy yet: hide them
+const unsure = z => !["A", "B"].includes(z.fit?.quality); // tau and equilibrium are not trustworthy yet: hide them
 let LANG = "en";
 const tr = (k, o) => String(T[LANG][k]).replace(/\{(\w+)\}/g, (_, a) => (o && o[a] != null ? o[a] : ""));
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
@@ -99,6 +103,7 @@ const CSS = `
 main{max-width:1240px;margin:0 auto;padding:16px}
 h1{font-size:clamp(22px,3.4vw,34px);line-height:1.12;margin:0 0 8px;font-weight:700;text-wrap:balance}
 h2{font-size:17px;margin:0 0 6px}p{margin:0 0 10px;max-width:70ch}.mute{color:var(--mute)}
+.house{margin:0 0 8px;font-size:14px}.house b{font-weight:700}.chips button.c{opacity:.6}
 .chips{display:flex;gap:8px;overflow-x:auto;padding:4px 0 10px}
 .chips button{flex:none;display:inline-flex;align-items:center;gap:8px;font:inherit;font-weight:600;min-height:40px;padding:8px 14px;border-radius:999px;border:1px solid var(--rule);background:var(--soft);color:var(--ink);cursor:pointer}
 .chips button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
@@ -124,7 +129,7 @@ class HouseInertiaPanel extends HTMLElement {
     super();
     this.sr = this.attachShadow({mode: "open"});
     this.sr.innerHTML = `<style>${CSS}</style><main><h1 id="ti"></h1><p class="mute" id="in"></p>
-<div class="chips" id="chips" role="toolbar"></div>
+<p class="house" id="house" hidden></p><div class="chips" id="chips" role="toolbar"></div>
 <div class="card"><div class="msg" id="msg"></div><div class="fig" id="fig" hidden><svg id="svg" role="img"></svg><div class="tip" id="tip"></div></div></div>
 <div class="legend" id="lg"></div><div class="kpis" id="kp"></div><p class="res" id="res"></p>
 <section class="read"><h2 id="rh"></h2><ol id="rl"></ol></section></main>`;
@@ -184,10 +189,13 @@ class HouseInertiaPanel extends HTMLElement {
     this.$("msg").hidden = ok; this.$("fig").hidden = !ok;
     this.$("msg").textContent = tr(this.state === "ok" ? "loading" : this.state);
     ["lg", "kp", "res"].forEach(id => (this.$(id).hidden = !ok));
+    const h = ok && this.data.house, r0 = v => v == null ? "–" : nf(v, 0);
+    this.$("house").hidden = !h;
+    if (h) this.$("house").innerHTML = `<b>${esc(tr("house"))}</b> · ${esc([tr("hLoss", {v: r0(h.ua)}), tr("hC", {v: nf(h.c)}), tr("hTau", {v: r0(h.tau)})].join(" · "))}<br><span class="mute">${esc(tr("hKwh", {d: r0(h.hours / 24), loss: r0(h.kwh?.loss), stove: r0(h.kwh?.stove), grid: r0(h.kwh?.grid), circuit: r0(h.kwh?.circuit), sun: r0(h.kwh?.sun)}))}</span>`;
     this.$("chips").innerHTML = ok ? this.data.zones.map(q => {
       const f = q.fit || {}, hasTau = nz(f.tau) && !unsure(q);
       const sub = hasTau ? "τ " + nf(f.tau, 0) + " h" : f.state === "learning" && !nz(f.tau) ? tr("learn", {n: f.hours ?? 0, m: f.needed ?? 336}) : "";
-      return `<button aria-pressed="${q === z}" data-n="${esc(q.name)}"><span class="dot" style="background:${QC[f.quality] || ""}"></span>${esc(q.name)}${sub ? " · " + esc(sub) : ""}</button>`;
+      return `<button class="${unsure(q) ? "c" : ""}" aria-pressed="${q === z}" data-n="${esc(q.name)}"><span class="dot" style="background:${QC[f.quality] || ""}"></span>${esc(q.name)}${sub ? " · " + esc(sub) : ""}</button>`;
     }).join("") : "";
     this.$("chips").onclick = e => { const b = e.target.closest("button"); if (b) this.pick(b.dataset.n); };
     if (ok) { this.kpis(z); this.result(z); }
