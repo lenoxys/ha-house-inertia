@@ -9,6 +9,12 @@ sidebar panel, the deviation to the setpoint over the last 24 h and a 48 h proje
 - **Model:** per room, a second-order linear model (ARX) fitted on hourly means, inputs kept only when they act;
   slow time constant τ, equilibrium temperature, error measured on held-out days (IEA EBC Annex 58 ST3b).
   The first fit comes after 72 h; it is considered learnt after 14 days. Hourly data is kept 120 days.
+- **Grey box:** per zone a stochastic two-node model (room, mass) with an unknown-heat state (stove, people) is
+  fitted by Kalman maximum likelihood then on its 24 h free-run error (`greybox.py`); it replaces the ARX for a zone
+  when its held-out 24 h error is lower. The whole circuit-heated house is fitted the same way with energies in kW:
+  the circuit's kW/K from the buffer's energy balance (burner 25 kW, 4 probes, solar circuit), the electricity of the
+  grid meter less the metered heaters; it reports UA, C, tau and the kWh of oil, circuit, electricity, sun and stove.
+  The stove's estimated kW is a band under the panel's chart.
 - **Panel:** *Inertie / Inertia* in the sidebar.
 
 Check on a real installation (read only): `uv run --with websockets python scripts/check_real.py .env [days]`.

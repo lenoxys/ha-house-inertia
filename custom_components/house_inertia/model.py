@@ -84,14 +84,15 @@ def sun_series(t0: float, n: int, step: float, lat: float, lon: float, cloud: li
     return [sum(sun(t0 + k * step + (m + 0.5) * step / 6, lat, lon, cloud[k]) for m in range(6)) / 6 for k in range(n)]
 
 
-def detect_stove(probe: list, central: list | None, start: float = 0.8, keep: float = 0.2) -> list[float]:
+def detect_stove(probe: list, central: list | None, start: float = 0.8, keep: float = 0.2, both: bool = False) -> list[float]:
     """Hourly 0/1: the probe of the stove's room rises >= start K/h while the central circuit does not heat (fraction
     < 0.5), and the stove stays on while the room keeps rising >= keep K/h. The remote offset of the controller is no
     stove signal (active without fire, reset while burning)."""
     out = [0.0] * len(probe)
     for k in range(len(probe) - 1):
-        # the circuit over both hours of the rise: a morning warm-up starts within the hour that rises
-        c = (central[k] + central[k + 1]) / 2 if central and None not in (central[k], central[k + 1]) else None if central else 0.0
+        c = central[k] if central else 0.0
+        if both and central and central[k + 1] is not None and c is not None:
+            c = (c + central[k + 1]) / 2  # the circuit over both hours of the rise: no morning warm-up taken for a fire
         if None in (probe[k], probe[k + 1], c):
             continue
         rise = probe[k + 1] - probe[k]
@@ -419,7 +420,8 @@ def _gdata(z: dict, names: list[str], lo: int, hi: int) -> tuple[list, list, lis
         row = [v if v is None else (v * z["sign"].get(n, 1) if i else v) for i, (v, n) in enumerate(zip(row, ["out"] + names))]
         last = [v if v is not None else (last[i] if last else 0.0) for i, v in enumerate(row)]
         rows.append(last)
-    wide = _mask(z["U"]["stove"], hi, STOVE_AFTER)[lo:hi] if "stove" in z["U"] else None
+    st = z.get("stove2") or z["U"].get("stove")
+    wide = _mask(st, hi, STOVE_AFTER)[lo:hi] if st else None
     return y, rows, wide
 
 
@@ -576,6 +578,9 @@ def globals_(cols: dict, cfg: dict, t0: float, step: float, lat: float, lon: flo
     cloud = cols.get(f"cloud:{cfg.get('weather')}") or [None] * n
     g = {"n": n, "ts": [t0 + k * step for k in range(n)], "out": cols[_outdoor_key(cfg)], "central": frac,
          "flow": cols[f"num:{c['flow']}"] if c else None, "stove": stove, "sun": sun_series(t0, n, step, lat, lon, cloud)}
+    # the grey box's stove hours (masked from its likelihood): stricter on the circuit, so that the morning warm-ups,
+    # which tell the most about the inertia, stay in. ponytail: the ARX keeps the older detection (better on the Salon)
+    g["stove2"] = detect_stove(cols[f"num:{s['probe']}"], frac, both=True) if s and "probe" in s else stove
     if (b := cfg.get("buffer")) and all(f"num:{e}" in cols for e in b["probes"]):
         probes = [cols[f"num:{e}"] for e in b["probes"]]
         g["burner_kw"] = [None if v is None else v * b["kw"] for v in cols[f"on:{b['burner']}"]]
@@ -594,7 +599,7 @@ def zone_series(g: dict, cols: dict, zone: dict, temps: dict | None = None) -> d
     """The series of one zone: temp, out, U, R, sign (+1 heat, -1 opening, 0 free) and kind of each input.
     Only the zone's own sources: another zone's source would look significant by confounding."""
     z = {"temp": cols[f"num:{zone['temp']}"], "out": g["out"], "U": {}, "R": {}, "sign": {}, "kind": {}, "mask": None,
-         "ts": g["ts"]}
+         "ts": g["ts"], "stove2": g.get("stove2")}
     if g["central"]:
         z["U"]["central"], z["R"]["central"], z["kind"]["central"] = g["central"], (g["flow"], True), "central"
     if g["stove"]:

@@ -27,7 +27,7 @@ def value(kind, s, a):
     if s in (None, "unknown", "unavailable"):
         return None
     try:
-        return {"num": lambda: float(s), "kw": lambda: float(s) / (1000 if a.get("unit_of_measurement") == "W" else 1),
+        return {"num": lambda: float(s), "kw": lambda: float(s) / (1000 if a.get("unit_of_measurement") in ("W", "VA") else 1),
                 "heating": lambda: float(a.get("hvac_action") == "heating"), "on": lambda: float(s == "on"),
                 "cloud": lambda: float(a["cloud_coverage"]), "setpoint": lambda: float(a["temperature"])}[kind]()
     except (KeyError, TypeError, ValueError):
@@ -75,8 +75,10 @@ def fmt(rep):
     if rep["tau"] is None:
         return f"{rep['state']} ({rep['hours']}/{rep['needed']} h)"
     e = rep["err"]
-    eff = ", ".join(f"{x['label']} {x['k']:+.1f} K (t {x['t']:+.0f})" for x in rep["effects"])
-    return (f"{rep['state']} tau {rep['tau']} h (fast {rep['tau_fast']}, rel SE {rep['tau_rel_se']}) {rep['hours']} h, quality {rep['quality']}, "
+    eff = ", ".join(f"{x['label']} {x['k']:+.2f} K/h" + (f" (t {x['t']:+.0f})" if x["t"] is not None else "")
+                    + (f" {x['kw']} kW" if x.get("kw") is not None else "") for x in rep["effects"])
+    return (f"{rep['state']} {rep.get('kind')} tau {rep['tau']} h (fast {rep['tau_fast']}, rel SE {rep['tau_rel_se']}) {rep['hours']} h, "
+            f"err24 arx {rep.get('err24_arx')} grey {rep.get('err24_grey')}, ua {rep.get('ua')} W/K, quality {rep['quality']}, "
             f"stove {rep['stove']}, err 1/6/24/48 h {e[0]}/{e[5]}/{e[23]}/{e[47]} K{' held-out' if rep['held_out'] else ' in-sample'}\n"
             f"    {eff}\n    no effect: {', '.join(x['label'] for x in rep['none']) or '-'}")
 
@@ -107,6 +109,15 @@ async def main():
     print(f"analyse {time.time() - started:.0f} s")
     for z in cfg["zones"]:
         print(f"\n{z['name']} ({z['temp']}, sources {list(z['sources'])}): {fmt(reports[z['name']])}")
+    house = reports.get("_house")
+    if house:
+        print("\nhouse", json.dumps({k: v for k, v in house.items() if k != "model"}))
+        heat = M.house_heat(g, cols, cfg, house["model"], 14 * 24)
+        for d in range(14):  # the evenings: stove (unknown heat) kW per hour 16 h - 1 h
+            day = t0 + (n // 24 - 14 + d) * 86400
+            hrs = [(time.localtime(day + h * 3600).tm_hour, heat[d * 24 + h]) for h in range(24)]
+            ev = [f"{hh}h {v:.1f}" for hh, v in hrs if v is not None and (hh >= 16 or hh <= 1)]
+            print(" ", time.strftime("%a %d %b", time.localtime(day)), " ".join(ev))
 
     # held-out: fit before the last `held` days, project them with the measured outdoor and clouds as the forecast
     cut = n - held * 24
@@ -122,7 +133,9 @@ async def main():
             continue
         inside = sum(1 for a, b, u in pairs if abs(a - b) <= u) / len(pairs)
         rmse = (sum((a - b) ** 2 for a, b, _ in pairs) / len(pairs)) ** 0.5
-        print(f"  {name}: rmse {rmse:.2f} K over {len(pairs)} h, in band {inside:.0%}, thermostat on {p['main']}")
+        sd = (reps[name].get("model") or {}).get("sd")
+        band2 = f", in model band {sum(1 for (a, b, _), s in zip(pairs, sd) if abs(a - b) <= s) / len(pairs):.0%}" if sd else ""
+        print(f"  {name}: {reps[name].get('kind')} rmse {rmse:.2f} K over {len(pairs)} h, in band {inside:.0%}{band2}, thermostat on {p['main']}")
 
 
 if __name__ == "__main__":
