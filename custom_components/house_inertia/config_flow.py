@@ -124,7 +124,7 @@ class _Diagnosis:
             cols.update(await data.async_series(hass, missing, t0, n))
         try:
             reports = await hass.async_add_executor_job(
-                model.analyse, cols, cfg, t0, hass.config.latitude, hass.config.longitude, labels(hass, lang))
+                model.analyse, cols, cfg, t0, hass.config.latitude, hass.config.longitude, labels(hass, lang), False)  # ARX only: fast
         except Exception:  # noqa: BLE001 - the report is informative, never block the setup on it
             reports = {}
             info["failed"] = True

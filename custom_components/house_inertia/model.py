@@ -19,6 +19,11 @@ import math
 import time
 from statistics import median
 
+try:
+    from . import greybox as G
+except ImportError:  # run as a script for the self-check
+    import greybox as G
+
 H = 3600
 MIN_DAYS, MIN_HOURS = 14, 72  # "ready" after 14 days (tau of 50-100 h needs several tau), a first fit after 72 h
 HOLDOUT = 7 * 24  # held-out hours for the honest error, when there are at least 21 days
@@ -85,7 +90,8 @@ def detect_stove(probe: list, central: list | None, start: float = 0.8, keep: fl
     stove signal (active without fire, reset while burning)."""
     out = [0.0] * len(probe)
     for k in range(len(probe) - 1):
-        c = central[k] if central else 0.0
+        # the circuit over both hours of the rise: a morning warm-up starts within the hour that rises
+        c = (central[k] + central[k + 1]) / 2 if central and None not in (central[k], central[k + 1]) else None if central else 0.0
         if None in (probe[k], probe[k + 1], c):
             continue
         rise = probe[k + 1] - probe[k]
@@ -184,9 +190,9 @@ def _taus(a: float, r: float) -> tuple[float, float] | None:
     return -1 / math.log(p1), (-1 / math.log(p2) if p2 > 0 else 0.0)
 
 
-def _mask(stove: list, n: int) -> list[bool]:
+def _mask(stove: list, n: int, after: int = 6) -> list[bool]:
     """Burning hours and the 6 h after."""
-    return [any(stove[j] for j in range(max(0, k - 6), k + 1)) for k in range(n)]
+    return [any(stove[j] for j in range(max(0, k - after), k + 1)) for k in range(n)]
 
 
 def _rows(z: dict, names: list[str], lo: int, hi: int) -> list[int]:
@@ -255,7 +261,30 @@ def _model(f: dict) -> dict:
     return {"names": f["names"], "beta": [round(v, 6) for v in f["beta"]]}
 
 
+def _gu(m: dict, z: dict, j: int, t: float) -> list[float] | None:
+    """Grey-box inputs [To, u_1.., Qu] of hour j (the unknown heat from its hour-of-day habit, UTC hours)."""
+    j = min(j, len(z["out"]) - 1)
+    us = [_u(z, n, j, t) for n in m["names"]]
+    o = z["out"][j]
+    return None if o is None or None in us else [o, *us, m["qu"][int(z["ts"][j] // H) % 24]]
+
+
+def _gstep(m: dict, z: dict, k: int, t: float, tp: float) -> float | None:
+    """One hour of the grey-box model in its difference-equation form (greybox.io_form) from the room at k - 1, k."""
+    us = [_gu(m, z, j, tt) for j, tt in ((k + 1, t), (k, t), (k - 1, tp))]
+    if None in us:
+        return None
+    io = m["io"]
+    return io["tr"] * t - io["det"] * tp + sum(sum(c * v for c, v in zip(io[w], u)) for w, u in zip(("lead", "mid", "lag"), us))
+
+
+def _ok(m: dict | None) -> bool:
+    return bool(m) and ("io" in m or _taus(m["beta"][0], m["beta"][1]) is not None)
+
+
 def _step(m: dict, z: dict, k: int, t: float, tp: float) -> float | None:
+    if "io" in m:
+        return _gstep(m, z, k, t, tp)
     x = _x(z, m["names"], k, t, tp)
     return None if x is None else t + sum(c * v for c, v in zip(m["beta"], x))
 
@@ -361,12 +390,142 @@ def _acf_flags(f: dict, rows: list[int]) -> tuple[float, float]:
 
 def equilibrium(m: dict, z: dict, k: int, t: float) -> float | None:
     """The room's equilibrium at hour k with the room at t (inputs relative to the room use t)."""
+    if "io" in m:
+        u = _gu(m, z, k, t)
+        return None if u is None else u[0] + (sum(g * v for g, v in zip(m["g"], u[1:-1])) + u[-1]) / m["p"]["ua"]
     p, b = len(m["names"]), m["beta"]
     o = z["out"][k]
     us = [_u(z, n, k, t) for n in m["names"]]
     if o is None or None in us or b[0] <= 0:
         return None
     return o + (sum((b[2 + i] + b[2 + p + i]) * u for i, u in enumerate(us)) + b[-1]) / b[0]
+
+
+# --- grey box (stochastic two-node model, greybox.py) --------------------------------------------------------------
+
+STOVE_AFTER = 9  # h: the detection stops once the room stops rising, a fire burns on (3-6 h)
+GREY_DAYS = 28  # the Kalman fit's window: tau of 50-100 h needs several tau, and each likelihood is a full pass
+
+
+def _gdata(z: dict, names: list[str], lo: int, hi: int) -> tuple[list, list, list]:
+    """y, the inputs [To, sign x u_j] of hours [lo, hi) (relative inputs with the measured room, gaps held) and the
+    hours the stove may burn (detected + STOVE_AFTER)."""
+    y, rows, last, t = [], [], None, None
+    for k in range(lo, hi):
+        t = z["temp"][k] if z["temp"][k] is not None else t
+        tk, tn = z["temp"][k], z["temp"][k + 1] if k + 1 < len(z["temp"]) else None
+        y.append(None if tk is None or tn is not None and abs(tn - tk) >= JUMP else tk)  # a sensor jump: no measure
+        row = [z["out"][k]] + [None if t is None else _u(z, n, k, t) for n in names]
+        row = [v if v is None else (v * z["sign"].get(n, 1) if i else v) for i, (v, n) in enumerate(zip(row, ["out"] + names))]
+        last = [v if v is not None else (last[i] if last else 0.0) for i, v in enumerate(row)]
+        rows.append(last)
+    wide = _mask(z["U"]["stove"], hi, STOVE_AFTER)[lo:hi] if "stove" in z["U"] else None
+    return y, rows, wide
+
+
+def _gfixed(z: dict, n: str, central_kw: float | None) -> float | None:
+    """Known gain (kW per unit) of an input: 1 for a metered heater or the house's electricity, the buffer's circuit
+    gain for the house."""
+    if n.startswith("kw:") or n == "grid":  # electricity used in the house ends as heat in it
+        return 1.0  # ponytail: the grid's share outside the zone (garage, pool pump) counts as heat
+    return central_kw if n == "central" else None
+
+
+def _grey(z: dict, lo: int, hi: int, central_kw: float | None = None, names: list[str] | None = None,
+          x0: dict | None = None) -> dict | None:
+    """Kalman / maximum-likelihood fit of the zone on hours [lo, hi) (the last GREY_DAYS). The model dict carries
+    what _gstep, equilibrium and the payload need; Qu's hour-of-day habit stands for the unknown heat ahead."""
+    lo = max(lo, hi - GREY_DAYS * 24)
+    if names is None:
+        # the stove is not an input: Qu takes it, free to jump in the stove hours (its detection lags and stops early)
+        names = [n for n in z["U"] if z["kind"][n] in ("central", "sun", "source", "opening", "grid")
+                 and sum(1 for k in range(lo, hi) if z["U"][n][k]) >= MIN_ACTIVE]
+    y, u, wide = _gdata(z, names, lo, hi)
+    if sum(v is not None for v in y) < MIN_HOURS:
+        return None
+    fixed = [_gfixed(z, n, central_kw) for n in names]
+    f = G.fit(y, u, fixed, start=x0, wide=wide)
+    p, gains = f["p"], f["gains"]
+    _, xs, ps = G.kalman(p, gains, y, u, keep=True, wide=wide)
+    qu = hour_profile(z["ts"][lo:hi], [x[2] for x in xs], lambda t: int(t // H) % 24, GREY_DAYS)
+    signed = [gn * z["sign"].get(n, 1) for gn, n in zip(gains, names)]
+    return {"names": names, "g": signed, "gains": gains, "p": p, "anchored": f["anchored"], "nll": f["nll"],
+            "qu": [v or 0.0 for v in qu], "sd": G.forecast_sd(p, gains, ps[-1], HORIZON),
+            "io": G.io_form(p, signed), "lo": lo, "xs": [x[2] for x in xs], "flag": [x[3] for x in xs]}
+
+
+def _house_zones(cfg: dict) -> list[dict]:
+    """The zones the central circuit heats: its own zone and the rooms with a radiator valve.
+    ponytail: a valve means the circuit's radiators; a zone list in the options if a house breaks the rule."""
+    c = (cfg.get("central") or {}).get("zone")
+    return [zz for zz in cfg["zones"] if zz["name"] == c or "heating" in zz.get("sources", {}).values()]
+
+
+def house_series(g: dict, cols: dict, cfg: dict) -> dict | None:
+    """The whole circuit-heated house as one zone: mean of its rooms (each as its offset to its own mean, so a missing
+    room does not jump the mean), inputs the circuit, the stove, the sun and the unmetered electricity."""
+    zs = [cols[f"num:{zz['temp']}"] for zz in _house_zones(cfg)]
+    if len(zs) < 1 or not g.get("central"):
+        return None
+    mean = [sum(v for v in s if v is not None) / max(sum(v is not None for v in s), 1) for s in zs]
+    base = sum(mean) / len(mean)
+    temp = []
+    for k in range(g["n"]):
+        dev = [s[k] - m for s, m in zip(zs, mean) if s[k] is not None]
+        temp.append(base + sum(dev) / len(dev) if len(dev) * 2 >= len(zs) else None)
+    own = {e: kind for zz in _house_zones(cfg) for e, kind in zz.get("sources", {}).items() if kind == "kw"}
+    z = zone_series(g, {"num:house": temp} | {f"kw:{e}": cols[f"kw:{e}"] for e in own}, {"temp": "house", "sources": own})
+    if g.get("grid"):
+        z["U"]["grid"], z["kind"]["grid"] = g["grid"], "grid"
+    return z
+
+
+def _house(g: dict, cols: dict, cfg: dict, lo: int, hi: int) -> dict | None:
+    """Energy balance of the house: the circuit's kW/K from the buffer, then the grey box with that gain fixed.
+    Reports UA, C, tau, the sun's aperture and the energies over the fit window (kWh)."""
+    z = house_series(g, cols, cfg)
+    if z is None:
+        return None
+    buf = None
+    if g.get("buffer"):
+        circ = [None if None in (f, fl, t) else f * max(fl - t, 0) for f, fl, t in zip(g["central"], g["flow"], z["temp"])]
+        buf = G.buffer_gain(g["buffer"], [None if v is None else v / G.BURNER_KW for v in g["burner_kw"]], circ, g["solar"])
+    m = _grey(z, lo, hi, buf["k"] if buf else None)
+    if m is None:
+        return None
+    p, lo = m["p"], m["lo"]
+    names, gains = m["names"], m["g"]
+    rng = range(lo, hi)
+
+    def kwh(series, gain=1.0):
+        return round(gain * sum(series[k] or 0.0 for k in rng), 1)
+
+    gain = dict(zip(names, gains))
+    fire = dict(zip(rng, _mask(m["flag"], len(m["flag"]), 3)))  # detected or unexplained jumps, 3 h on
+    qu = dict(zip(rng, m["xs"]))
+    loss = sum(p["ua"] * (z["temp"][k] - z["out"][k]) for k in rng if z["temp"][k] is not None and z["out"][k] is not None)
+    e = {"loss": round(loss, 1), "oil": kwh(g["burner_kw"]) if g.get("burner_kw") else None,
+         "circuit": kwh([_u(z, "central", k, z["temp"][k] or 20) for k in range(g["n"])], gain.get("central", 0)),
+         "grid": kwh(g["grid"], gain.get("grid", 0)) if g.get("grid") else None, "sun": kwh(g["sun"], gain.get("sun", 0)),
+         "stove": round(sum(qu[k] for k in rng if fire[k]), 1), "other": round(sum(qu[k] for k in rng if not fire[k]), 1)}
+    tau, fast = G.taus(p)
+    m.pop("flag")
+    return {"ua": round(p["ua"] * 1000), "ci": round(p["ci"], 2), "cm": round(p["cm"], 1), "c": round(p["ci"] + p["cm"], 1),
+            "tau": round(tau, 1), "tau_fast": round(fast, 2), "gains": {n: round(v, 3) for n, v in gain.items()},
+            "buffer": buf and {k: round(v, 3) for k, v in buf.items()}, "hours": hi - lo, "kwh": e,
+            "zones": [zz["name"] for zz in _house_zones(cfg)], "model": {k: v for k, v in m.items() if k != "xs"}}
+
+
+def house_heat(g: dict, cols: dict, cfg: dict, m: dict, hours: int = 7 * 24) -> list[float | None]:
+    """The stove and other unknown heat (kW) of the last hours: the filtered Qu."""
+    z = house_series(g, cols, cfg)
+    if z is None:
+        return [None] * hours
+    lo = max(0, g["n"] - hours)
+    y, u, wide = _gdata(z, m["names"], lo, g["n"])
+    _, xs, _ = G.kalman(m["p"], m["gains"], y, u, keep=True, wide=wide)
+    out = [max(x[2], 0.0) for x in xs]
+    return [None] * (hours - len(out)) + out
 
 
 # --- analysis of a house ------------------------------------------------------------------------------------------
@@ -391,6 +550,10 @@ def columns(cfg: dict) -> set[str]:
             keys.add(f"setpoint:{zone['setpoint']}")
         keys |= {f"{kind}:{e}" for e, kind in zone.get("sources", {}).items()}
         keys |= {f"on:{e}" for e in zone.get("openings", [])}
+    if b := cfg.get("buffer"):
+        keys |= {f"on:{b['burner']}"} | {f"num:{e}" for e in b["probes"] + [b.get("pump"), b.get("collector")] if e}
+    if cfg.get("grid"):
+        keys.add(f"kw:{cfg['grid']}")
     return keys
 
 
@@ -411,14 +574,27 @@ def globals_(cols: dict, cfg: dict, t0: float, step: float, lat: float, lon: flo
     if stove is None and s:
         stove = detect_stove(cols[f"num:{s['probe']}"], frac) if "probe" in s else cols[f"on:{s['entity']}"]
     cloud = cols.get(f"cloud:{cfg.get('weather')}") or [None] * n
-    return {"n": n, "ts": [t0 + k * step for k in range(n)], "out": cols[_outdoor_key(cfg)], "central": frac,
-            "flow": cols[f"num:{c['flow']}"] if c else None, "stove": stove, "sun": sun_series(t0, n, step, lat, lon, cloud)}
+    g = {"n": n, "ts": [t0 + k * step for k in range(n)], "out": cols[_outdoor_key(cfg)], "central": frac,
+         "flow": cols[f"num:{c['flow']}"] if c else None, "stove": stove, "sun": sun_series(t0, n, step, lat, lon, cloud)}
+    if (b := cfg.get("buffer")) and all(f"num:{e}" in cols for e in b["probes"]):
+        probes = [cols[f"num:{e}"] for e in b["probes"]]
+        g["burner_kw"] = [None if v is None else v * b["kw"] for v in cols[f"on:{b['burner']}"]]
+        g["buffer"] = [None if None in v else sum(v) / len(v) for v in zip(*probes)]
+        pump, coll, bot = (cols.get(f"num:{e}") if e else None for e in (b.get("pump"), b.get("collector"), b.get("bottom")))
+        # solar proxy: pump % x (collector - buffer bottom)
+        g["solar"] = [None if None in (p, c, t) else p / 100 * max(c - t, 0) for p, c, t in zip(pump, coll, bot)] \
+            if pump and coll and bot else [0.0] * n
+    if cfg.get("grid"):  # the house's electricity less the zones' own metered heaters: appliances, unmetered heaters
+        own = [cols[f"kw:{e}"] for zz in cfg["zones"] for e, kind in zz.get("sources", {}).items() if kind == "kw"]
+        g["grid"] = [None if v is None else max(v - sum(o[k] or 0 for o in own), 0.0) for k, v in enumerate(cols[f"kw:{cfg['grid']}"])]
+    return g
 
 
 def zone_series(g: dict, cols: dict, zone: dict, temps: dict | None = None) -> dict:
     """The series of one zone: temp, out, U, R, sign (+1 heat, -1 opening, 0 free) and kind of each input.
     Only the zone's own sources: another zone's source would look significant by confounding."""
-    z = {"temp": cols[f"num:{zone['temp']}"], "out": g["out"], "U": {}, "R": {}, "sign": {}, "kind": {}, "mask": None}
+    z = {"temp": cols[f"num:{zone['temp']}"], "out": g["out"], "U": {}, "R": {}, "sign": {}, "kind": {}, "mask": None,
+         "ts": g["ts"]}
     if g["central"]:
         z["U"]["central"], z["R"]["central"], z["kind"]["central"] = g["central"], (g["flow"], True), "central"
     if g["stove"]:
@@ -497,8 +673,10 @@ def _fit_zone(z: dict, lo: int, hi: int, neighbours: list[str]) -> dict | None:
     return best
 
 
-def analyse(cols: dict, cfg: dict, t0: float, lat: float, lon: float, labels: dict | None = None) -> dict:
-    """The fit of every zone from hourly columns starting at t0. See the contract for the report."""
+def analyse(cols: dict, cfg: dict, t0: float, lat: float, lon: float, labels: dict | None = None, grey: bool = True) -> dict:
+    """The fit of every zone from hourly columns starting at t0. See the contract for the report. With grey, a
+    Kalman grey box competes with the ARX per zone (the lower 24 h free-run error on the held-out week wins) and
+    reports["_house"] is the energy balance of the circuit-heated house."""
     labels = labels or {}
     label = lambda nm: labels.get(nm.split(":", 1)[-1], nm.split(":", 1)[-1])  # noqa: E731
     g = globals_(cols, cfg, t0, H, lat, lon)
@@ -564,8 +742,45 @@ def analyse(cols: dict, cfg: dict, t0: float, lat: float, lon: float, labels: di
             "hours": len(fit["rows"]), "tau": round(tau, 1), "tau_fast": round(tau_fast, 1), "tau_rel_se": round(rel, 2),
             "sigma": round(fit["f"]["sigma"], 3), "err": [None if e is None else round(e, 3) for e in err],
             "err24": None if e24 is None else round(e24, 2), "quality": quality, "held_out": held,
-            "stove": "masked" if fit["mask"] else "input", "effects": effects, "model": m})
+            "stove": "masked" if fit["mask"] else "input", "effects": effects, "model": m, "kind": "arx"})
+        if grey:
+            _pick_grey(rep, z, fit, n, held, label)
+    if grey:
+        reports["_house"] = _house(g, cols, cfg, 0, n)
     return reports
+
+
+def _pick_grey(rep: dict, z: dict, fit: dict, n: int, held: bool, label) -> None:
+    """Fit the grey box on the same hours as the ARX, compare both on the same free runs (held-out week when there is
+    one) and keep the grey box when its 24 h error is lower; refitted then on every hour, warm-started."""
+    hi = n - HOLDOUT if held else n
+    gm = _grey(z, 0, hi)
+    if gm is None:
+        return
+    starts = _starts(z, n - HOLDOUT, n, 2, HORIZON) if held else _starts(z, 0, hi, 6, HORIZON)
+    e_arx, e_grey = backtest(fit["m"], z, starts), backtest(gm, z, starts)
+    rep["err24_arx"], rep["err24_grey"] = (None if e[23] is None else round(e[23], 2) for e in (e_arx, e_grey))
+    if e_grey[23] is None or e_arx[23] is not None and e_grey[23] >= e_arx[23]:
+        return
+    if held:
+        gm = _grey(z, 0, n, names=gm["names"], x0=gm) or gm
+    gm.pop("xs"), gm.pop("flag")
+    p = gm["p"]
+    tau, fast = G.taus(p)
+    err = [e if e is not None else s for e, s in zip(e_grey, gm["sd"])]
+    e24 = err[23]
+    effects = []
+    rows = range(gm["lo"], n)
+    for nm, gn in zip(gm["names"], gm["g"]):
+        typical = _p95([abs(_u(z, nm, k, z["temp"][k]) or 0) for k in rows if z["temp"][k] is not None])
+        # K/h of the whole zone (air + mass) at a typical full input; kW when the model has a measured anchor
+        effects.append({"name": nm, "label": label(nm), "kind": z["kind"][nm], "k": round(gn * typical / (p["ci"] + p["cm"]), 3),
+                        "t": None, "kw": round(gn * typical, 2) if gm["anchored"] else None})
+    rep.update({"kind": "grey", "tau": round(tau, 1), "tau_fast": round(fast, 1), "tau_rel_se": None, "sigma": round(p["se"], 3),
+                "err": [round(e, 3) for e in err], "err24": round(e24, 2), "stove": "input", "effects": effects,
+                "quality": "C" if tau > 300 or e24 >= 1 else "A" if e24 < 0.5 else "B", "model": gm,
+                "ua": round(p["ua"] * 1000) if gm["anchored"] else None,
+                "none": [x for x in rep["none"] if x["name"] not in gm["names"]]})
 
 
 # --- projection ---------------------------------------------------------------------------------------------------
@@ -607,10 +822,14 @@ def project(cols: dict, cfg: dict, t0: float, reports: dict, forecast: list[dict
     has_nb = lambda zz: any(e["kind"] == "neighbour" for e in (reports.get(zz["name"]) or {}).get("effects", []))  # noqa: E731
     order = sorted(cfg["zones"], key=lambda zz: (zz["name"] != c.get("zone"), has_nb(zz)))
     result = {"ts": fts, "out": out_f, "sun": sun_f, "stove": stove_f, "central": frac_f, "zones": {}}
+    hm = (reports.get("_house") or {}).get("model")
+    if hm:  # the stove and other unknown heat of the house (kW): filtered over the last day, habit ahead
+        result["heat_kw"] = {"ts": ts[-24:] + fts, "kw": house_heat(g, cols, cfg, hm, 24)
+                             + [max(hm["qu"][int(t // H) % 24], 0.0) for t in fts]}
     for zone in order:
         name, rep = zone["name"], reports.get(zone["name"]) or {}
         m = rep.get("model")
-        if not m or not _taus(m["beta"][0], m["beta"][1]):
+        if not _ok(m):
             continue
         setp = cols.get(f"setpoint:{zone['setpoint']}") if zone.get("setpoint") else None
         prof = hour_profile(ts, [v if v is not None and v >= 10 else None for v in setp], hour_of, 7, median) if setp else None
@@ -696,53 +915,78 @@ if __name__ == "__main__":
     assert means([(0, 1.0), (900, None)], 0, 1) == [None]
     assert detect_stove([18, 19, 19.5, 19.6, 19.6], [0, 0, 0, 0, 0]) == [1.0, 1.0, 0.0, 0.0, 0.0]
 
-    # 30 winter days of a two-node room (air + heavy mass, slow tau ~ (ca + cm) / ua ~ 39 h). The central circuit
-    # (flow 45 - out) is a thermostat for 20 by day and 18 at night, the stove burns 18-23 h, the sun warms at noon,
-    # a floor (kW) heats the mass at night. Sensor noise 0.03 K.
+    # 30 winter days of a two-node room (air + heavy mass, slow tau 44 h). The central circuit (flow 45 - out) is a
+    # thermostat for 20 by day and 18 at night, drawn from a 1000 L buffer that a 25 kW burner keeps at 50-60 with hot
+    # water draws morning and evening; the stove burns most evenings (3-6 h, 5-8 kW) and stops the circuit (the -2 K
+    # offset), the sun warms at noon, an electric heater (kW) at night, appliances give 0.3 kW. Noise 0.03 K.
+    # The flow probe stays warm when the pump stops (in the boiler room, like the real one).
     n = 30 * 24
-    ca, cm, hm, ua = 1.0, 9.0, 2.0, 0.25  # kWh/K, kWh/K, kW/K, kW/K
+    ca, cm, hm, ua = 3.0, 7.0, 1.0, 0.25  # kWh/K, kWh/K, kW/K, kW/K: air + furniture, walls; taus 45 h and 1.9 h
     ta = tm = 19.0
-    T, OUT, FRAC, FLOW, FLOOR = [], [], [], [], []
+    tb, burn = 55.0, False
+    T, OUT, FRAC, FLOW, FLOOR, BUF, BURN, GRID, STOVE = [], [], [], [], [], [], [], [], []
     t0 = datetime(2026, 1, 1, tzinfo=timezone.utc).timestamp()
+    fire = {}
+    for d in range(31):
+        fire[d] = (random.random() < 0.75, 17 + random.randint(0, 2), random.randint(3, 6), random.uniform(5, 8))
     for k in range(n):
         h = k % 24
         o = 4 + 4 * math.sin(2 * math.pi * (h - 9) / 24) + 3 * math.sin(k / 80)
-        st = 1.0 if 18 <= h < 23 else 0.0
+        lit, start, dur, kw = fire[k // 24]
+        st = 1.0 if lit and start <= h < start + dur else 0.0
         fl = 45 - o
         sp = 20.0 if 6 <= h < 22 else 18.0
         fkw = 1.0 if 2 <= h < 6 else 0.0
+        draw = 6.0 if h in (7, 20) else 0.1  # kW: hot water draws, losses
         s = sun(t0 + k * H + 1800, 47.2, -1.55, 30)
-        acc_t = acc_f = 0.0
-        for _ in range(12):  # 5 min sub-steps, an on/off thermostat; the hour means are recorded, like the recorder's
+        acc_t = acc_f = acc_b = acc_tb = 0.0
+        for _ in range(12):  # 5 min sub-steps, on/off thermostat and burner; hour means recorded, like the recorder's
             fr = 0.0 if st else float(ta < sp)
-            q = fr * 0.4 * max(fl - ta, 0) + st * 6.0 + s * 1.5
-            ta, tm = ta + (hm * (tm - ta) + ua * (o - ta) + q) / ca / 12, tm + (hm * (ta - tm) + fkw * 1.0) / cm / 12
-            acc_t, acc_f = acc_t + ta / 12, acc_f + fr / 12
-        T.append(acc_t), OUT.append(o), FRAC.append(acc_f), FLOW.append(acc_f * fl + (1 - acc_f) * acc_t), FLOOR.append(fkw)
+            qc = fr * 0.4 * max(fl - ta, 0)
+            burn = tb < 50 or (burn and tb < 60)
+            tb += (25.0 * burn - qc - draw) / G.BUFFER_KWH_K / 12
+            q = qc + st * kw + s * 1.5 + 0.3
+            ta, tm = ta + (hm * (tm - ta) + ua * (o - ta) + q + fkw) / ca / 12, tm + hm * (ta - tm) / cm / 12
+            acc_t, acc_f, acc_b, acc_tb = acc_t + ta / 12, acc_f + fr / 12, acc_b + burn / 12, acc_tb + tb / 12
+        T.append(acc_t), OUT.append(o), FRAC.append(acc_f), FLOW.append(fl if acc_f else 30.0), FLOOR.append(fkw)
+        BUF.append(acc_tb), BURN.append(acc_b), GRID.append(fkw + 0.3 + random.gauss(0, 0.05)), STOVE.append(st * kw)
     T = [v + random.gauss(0, 0.03) for v in T]
     cols = {"num:sensor.out": OUT, "heating:climate.c": FRAC, "num:sensor.flow": FLOW, "num:sensor.probe": T,
             "cloud:weather.w": [30] * n, "kw:sensor.floor": FLOOR, "num:sensor.other": [v + random.gauss(0, 0.3) for v in OUT],
-            "setpoint:climate.c": [20.0 if 6 <= k % 24 < 22 else 18.0 for k in range(n)]}
+            "setpoint:climate.c": [20.0 if 6 <= k % 24 < 22 else 18.0 for k in range(n)], "on:binary_sensor.burner": BURN,
+            "num:sensor.pu_top": [v + 3 for v in BUF], "num:sensor.pu_bottom": [v - 3 for v in BUF], "kw:sensor.papp": GRID}
     cfg = {"outdoor": "sensor.out", "weather": "weather.w", "stove": {"probe": "sensor.probe"},
            "central": {"climate": "climate.c", "flow": "sensor.flow", "zone": "Room"},
+           "buffer": {"burner": "binary_sensor.burner", "kw": 25.0, "probes": ["sensor.pu_top", "sensor.pu_bottom"]},
+           "grid": "sensor.papp",
            "zones": [{"name": "Room", "temp": "sensor.probe", "setpoint": "climate.c", "sources": {"sensor.floor": "kw"}, "openings": []},
                      {"name": "Other", "temp": "sensor.other", "setpoint": None, "sources": {}, "openings": []}]}
+    true_tau = G.taus({"ci": ca, "cm": cm, "him": hm, "ua": ua})[0]
     assert columns(cfg) == set(cols), columns(cfg) ^ set(cols)
     g = globals_(cols, cfg, t0, H, 47.2, -1.55)
     assert 30 <= sum(g["stove"]) <= 30 * 6, sum(g["stove"])
-    rep = analyse(cols, cfg, t0, 47.2, -1.55)["Room"]
+    started = time.time()
+    reps = analyse(cols, cfg, t0, 47.2, -1.55)
+    rep, house = reps["Room"], reps["_house"]
+    print(f"analyse {time.time() - started:.0f} s; true tau {true_tau:.1f}; Room {rep['kind']} tau {rep['tau']} err24 "
+          f"arx {rep.get('err24_arx')} grey {rep.get('err24_grey')}; house", {k: v for k, v in house.items() if k != "model"})
     assert rep["state"] == "ready" and rep["held_out"], rep
-    assert 25 <= rep["tau"] <= 60, rep["tau"]
+    assert abs(house["tau"] / true_tau - 1) < 0.15, house["tau"]
+    assert abs(house["buffer"]["k"] / 0.4 - 1) < 0.15, house["buffer"]
+    assert abs(house["ua"] / 250 - 1) < 0.2, house["ua"]
+    unknown = house["kwh"]["stove"] + house["kwh"]["other"]  # the stove is the only unknown heat here
+    assert abs(unknown / sum(STOVE[house["model"]["lo"]:]) - 1) < 0.25, (house["kwh"], sum(STOVE))
     assert "central" in {e["kind"] for e in rep["effects"]}, rep["effects"]
-    assert rep["err24"] < 0.8, rep["err24"]
+    assert rep["err24"] < 1.0, rep["err24"]  # random stove evenings the forecast cannot know
     print(rep["err"][:6], rep["err24"], rep["effects"], rep["stove"])
-    pr = project(cols, cfg, t0, {"Room": rep}, [], 47.2, -1.55, hour_of=lambda ts: int(ts // H) % 24)
+    pr = project(cols, cfg, t0, reps, [], 47.2, -1.55, hour_of=lambda ts: int(ts // H) % 24)
+    assert len(pr["heat_kw"]["kw"]) == 24 + HORIZON, pr["heat_kw"]
     room = pr["zones"]["Room"]
     assert len(room["temp"]) == HORIZON + 1 and room["main"] == "central", room
     # by day, away from the stove evenings, the emulated thermostat holds about 20
     day = [v for v, t in zip(room["temp"][1:], pr["ts"]) if 9 <= int(t // H) % 24 < 17]
     assert all(abs(v - 20) < 0.6 for v in day), day
     few = {k: v[:60] for k, v in cols.items()}
-    assert analyse(few, cfg, t0, 47.2, -1.55)["Room"]["state"] == "learning"
+    assert analyse(few, cfg, t0, 47.2, -1.55, grey=False)["Room"]["state"] == "learning"
     print("ok tau", rep["tau"], "fast", rep["tau_fast"], "err24", rep["err24"], rep["quality"], "stove", rep["stove"],
           {e["label"]: e["k"] for e in rep["effects"]}, "none", [e["label"] for e in rep["none"]])
