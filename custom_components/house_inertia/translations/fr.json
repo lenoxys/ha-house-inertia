@@ -10,10 +10,14 @@
         "description": "{report}\n\nSeules les questions où les données sont ambiguës sont posées ci-dessous, avec la meilleure hypothèse présélectionnée.",
         "data": {
           "zones": "Pièces",
-          "stove": "Signal du poêle"
+          "stove": "Signal du poêle",
+          "wake": "Heure du lever",
+          "cold": "Seuil de froid"
         },
         "data_description": {
-          "zones": "Décochez une pièce pour l'écarter."
+          "zones": "Décochez une pièce pour l'écarter.",
+          "wake": "La relance conseillée du circuit vise la température habituelle de la maison à cette heure.",
+          "cold": "Une pièce prévue sous cette température avant le lever active son capteur « froid prévu »."
         }
       }
     },
@@ -37,10 +41,14 @@
         "description": "{report}\n\nSeules les questions où les données sont ambiguës sont posées ci-dessous, avec la meilleure hypothèse présélectionnée.",
         "data": {
           "zones": "Pièces",
-          "stove": "Signal du poêle"
+          "stove": "Signal du poêle",
+          "wake": "Heure du lever",
+          "cold": "Seuil de froid"
         },
         "data_description": {
-          "zones": "Décochez une pièce pour l'écarter."
+          "zones": "Décochez une pièce pour l'écarter.",
+          "wake": "La relance conseillée du circuit vise la température habituelle de la maison à cette heure.",
+          "cold": "Une pièce prévue sous cette température avant le lever active son capteur « froid prévu »."
         }
       }
     },

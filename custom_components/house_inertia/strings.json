@@ -10,10 +10,14 @@
         "description": "{report}\n\nOnly questions where the data is ambiguous are asked below, with the best guess selected.",
         "data": {
           "zones": "Rooms",
-          "stove": "Stove signal"
+          "stove": "Stove signal",
+          "wake": "Wake-up time",
+          "cold": "Cold threshold"
         },
         "data_description": {
-          "zones": "Uncheck a room to leave it out."
+          "zones": "Uncheck a room to leave it out.",
+          "wake": "The circuit's restart is advised so that the house is at its usual temperature at this hour.",
+          "cold": "A room expected under this temperature before the wake-up turns its 'cold expected' sensor on."
         }
       }
     },
@@ -37,10 +41,14 @@
         "description": "{report}\n\nOnly questions where the data is ambiguous are asked below, with the best guess selected.",
         "data": {
           "zones": "Rooms",
-          "stove": "Stove signal"
+          "stove": "Stove signal",
+          "wake": "Wake-up time",
+          "cold": "Cold threshold"
         },
         "data_description": {
-          "zones": "Uncheck a room to leave it out."
+          "zones": "Uncheck a room to leave it out.",
+          "wake": "The circuit's restart is advised so that the house is at its usual temperature at this hour.",
+          "cold": "A room expected under this temperature before the wake-up turns its 'cold expected' sensor on."
         }
       }
     },

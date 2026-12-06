@@ -140,6 +140,31 @@ async def main():
         band2 = f", in model band {sum(1 for (a, b, _), s in zip(pairs, sd) if abs(a - b) <= s) / len(pairs):.0%}" if sd else ""
         print(f"  {name}: {reps[name].get('kind')} rmse {rmse:.2f} K over {len(pairs)} h, in band {inside:.0%}{band2}, thermostat on {p['main']}")
 
+    # the house what-if on the held-out hours with the circuit as it really ran: free-run error of the house model
+    hm = (reps.get("_house") or {}).get("model")
+    if hm:
+        gt, gall = M.globals_(train, cfg, t0, M.H, LAT, LON), M.globals_(cols, cfg, t0, M.H, LAT, LON)
+        z, x0 = M._house_start(gt, train, cfg, hm)
+        meas = M.house_series(gall, cols, cfg)["temp"][cut:]
+        hot = [f for f, fr in zip(gt["flow"][-168:], gt["central"][-168:]) if f is not None and fr and fr > 0.5]
+        fut = {"ts": pr["ts"], "out": [v if v is not None else 5.0 for v in cols[M._outdoor_key(cfg)][cut:]], "sun": gall["sun"][cut:],
+               "flow": sorted(hot)[len(hot) // 2] if hot else 35.0,
+               "habit": {nm: [(gall["grid"][cut + j] or 0.0) if nm == "grid" else 0.0 for j in range(n - cut)]
+                         for nm in hm["names"] if nm not in ("central", "sun")}}
+        temps, _ = M.house_whatif(z, x0, hm, fut, [v or 0.0 for v in gall["central"][cut:]], 99.0)
+        pairs = [(a, b) for a, b in zip(temps, meas) if b is not None]
+        err = [abs(a - b) for a, b in pairs]
+        print(f"  house what-if with the real circuit: mean abs error {sum(err) / len(err):.2f} K, at 12/24/48 h "
+              f"{err[11]:.2f}/{err[23]:.2f}/{err[-1]:.2f} K")
+    adv = M.advice(cols, cfg, t0, reports, M.project(cols, cfg, t0, reports, [], LAT, LON), LAT, LON,
+                   lambda t: time.localtime(t).tm_hour, 7.5, 17.0)
+    hm_ = lambda t: time.strftime("%a %H:%M", time.localtime(t)) if t else "-"  # noqa: E731
+    print(f"\nadvice: target {adv.get('target')} at {hm_(adv.get('wake'))}, restart {hm_(adv.get('restart'))} "
+          f"(without the stove {hm_(adv.get('restart_nostove'))}), wake temp {adv.get('wake_temp')}, holds until "
+          f"{hm_(adv.get('holds_until'))}, stove saves {adv.get('stove_kwh')} kWh")
+    for name, a in adv["zones"].items():
+        print(f"  {name}: min {a['min']} at {hm_(a['at'])}, cold {a['cold']}, back in {a['back_h']} h, tau {a['tau']}")
+
 
 if __name__ == "__main__":
     asyncio.run(main())

@@ -171,6 +171,10 @@ class _Diagnosis:
                 opts = [{"value": e, "label": self._label(e)} for e in q["options"]]
             schema[vol.Required(self._field(q["key"]), default=q["default"])] = selector.SelectSelector(
                 selector.SelectSelectorConfig(options=opts, mode=selector.SelectSelectorMode.DROPDOWN))
+        prev = self.config_entry.data if isinstance(self, OptionsFlow) else {}
+        schema[vol.Required("wake", default=prev.get("wake", "07:30:00"))] = selector.TimeSelector()
+        schema[vol.Required("cold", default=prev.get("cold", 17.0))] = selector.NumberSelector(
+            selector.NumberSelectorConfig(min=10, max=22, step=0.5, unit_of_measurement="°C", mode=selector.NumberSelectorMode.BOX))
         return self.async_show_form(  # type: ignore[attr-defined]
             step_id="confirm", data_schema=vol.Schema(schema), errors=errors or {},
             description_placeholders={"report": self._report_md})
@@ -182,6 +186,7 @@ class _Diagnosis:
         cfg["zones"] = [z for z in cfg["zones"] if z["name"] in keep]
         if cfg["central"] and cfg["central"]["zone"] not in keep:
             cfg["central"]["zone"] = None
+        cfg["wake"], cfg["cold"] = user_input["wake"], float(user_input["cold"])
         return cfg
 
 

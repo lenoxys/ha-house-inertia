@@ -21,6 +21,7 @@ const T = {
     quality: {A: "bonne", B: "moyenne", C: "pas encore fiable"}, nbr: "pièce voisine", held: " (7 jours réservés)", masked: "poêle : heures exclues du calcul", fastTau: "rapide",
     resLearn: "Apprentissage en cours : {n}/{m} h de données.", resNone: "Non identifiable : les données ne permettent pas encore de caler un modèle.",
     stoveKw: "Poêle ~{v} kW", heatKw: "Poêle / apports ~{v} kW",
+    adv: "Relance conseillée {t} (sans poêle {n})", advStove: "poêle ce soir : {v} kWh de circuit évités", advCold: "{z} : {v} vers {t}",
     house: "Ancienne maison", hLoss: "pertes {v} W/K", hC: "capacité {v} kWh/K", hTau: "inertie {v} h",
     hKwh: "sur {d} jours : pertes {loss} kWh · poêle {stove} · électricité {grid} · circuit fioul {circuit} · soleil {sun}",
     q: "qualité", e24: "erreur à 24 h", used: "{n} h utilisées", noEff: "sans effet : {l}",
@@ -44,6 +45,7 @@ const T = {
     quality: {A: "good", B: "fair", C: "not reliable yet"}, nbr: "neighbour room", held: " (7 held-out days)", masked: "stove: hours left out of the fit", fastTau: "fast",
     resLearn: "Learning: {n}/{m} h of data so far.", resNone: "Not identifiable: the data cannot yet support a model.",
     stoveKw: "Stove ~{v} kW", heatKw: "Stove / other heat ~{v} kW",
+    adv: "Advised restart {t} (without the stove {n})", advStove: "stove tonight: {v} kWh of circuit heat saved", advCold: "{z}: {v} around {t}",
     house: "Circuit-heated house", hLoss: "loss {v} W/K", hC: "capacity {v} kWh/K", hTau: "inertia {v} h",
     hKwh: "over {d} days: loss {loss} kWh · stove {stove} · electricity {grid} · oil circuit {circuit} · sun {sun}",
     q: "quality", e24: "error at 24 h", used: "{n} h used", noEff: "no effect: {l}",
@@ -52,6 +54,7 @@ const T = {
 const TYPES = ["stove", "heat", "setpoint", "open", "sun"];
 const EVC = {stove: "var(--stv)", heat: "var(--warm)", setpoint: "var(--ppl)", open: "var(--cool)", sun: "var(--sun)"};
 const QC = {A: "#2b8a3e", B: "#e0a100", C: "#d63a3a"};
+const fmtT = v => v == null ? "–" : nf(v) + " °C";
 const unsure = z => !["A", "B"].includes(z.fit?.quality); // tau and equilibrium are not trustworthy yet: hide them
 let LANG = "en";
 const tr = (k, o) => String(T[LANG][k]).replace(/\{(\w+)\}/g, (_, a) => (o && o[a] != null ? o[a] : ""));
@@ -191,8 +194,14 @@ class HouseInertiaPanel extends HTMLElement {
     this.$("msg").textContent = tr(this.state === "ok" ? "loading" : this.state);
     ["lg", "kp", "res"].forEach(id => (this.$(id).hidden = !ok));
     const h = ok && this.data.house, r0 = v => v == null ? "–" : nf(v, 0);
-    this.$("house").hidden = !h;
+    const a = (ok && this.data.advice) || {}, hm = t => new Date(t * 1000).toLocaleTimeString(LANG, {hour: "2-digit", minute: "2-digit"});
+    const adv = [a.restart ? tr("adv", {t: hm(a.restart), v: fmtT(a.wake_temp), n: hm(a.restart_nostove)}) : "",
+      a.stove_kwh > 0.5 ? tr("advStove", {v: nf(a.stove_kwh, 0)}) : "",
+      ...Object.entries(a.zones || {}).filter(([, z]) => z.cold).map(([n, z]) => "⚠ " + tr("advCold", {z: n, v: fmtT(z.min), t: hm(z.at)}))].filter(Boolean);
+    this.$("house").hidden = !h && !adv.length;
+    this.$("house").innerHTML = "";
     if (h) this.$("house").innerHTML = `<b>${esc(tr("house"))}</b> · ${esc([tr("hLoss", {v: r0(h.ua)}), tr("hC", {v: nf(h.c)}), tr("hTau", {v: r0(h.tau)})].join(" · "))}<br><span class="mute">${esc(tr("hKwh", {d: r0(h.hours / 24), loss: r0(h.kwh?.loss), stove: r0(h.kwh?.stove), grid: r0(h.kwh?.grid), circuit: r0(h.kwh?.circuit), sun: r0(h.kwh?.sun)}))}</span>`;
+    if (adv.length) this.$("house").innerHTML += (h ? "<br>" : "") + `<span>${esc(adv.join(" · "))}</span>`;
     this.$("chips").innerHTML = ok ? this.data.zones.map(q => {
       const f = q.fit || {}, hasTau = nz(f.tau) && !unsure(q);
       const sub = hasTau ? "τ " + nf(f.tau, 0) + " h" : f.state === "learning" && !nz(f.tau) ? tr("learn", {n: f.hours ?? 0, m: f.needed ?? 336}) : "";

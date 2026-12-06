@@ -18,7 +18,9 @@ import voluptuous as vol
 from homeassistant.components import panel_custom, websocket_api
 from homeassistant.components.http import StaticPathConfig
 from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.event import async_track_time_change, async_track_time_interval
 from homeassistant.loader import async_get_integration
 from homeassistant.util import dt as dt_util
@@ -29,6 +31,8 @@ from .config_flow import DOMAIN, labels
 _LOGGER = logging.getLogger(__name__)
 STATIC_URL = f"/{DOMAIN}_static/house-inertia.js"
 FRESH = 300  # s: a payload younger than this is sent as is when the panel opens
+PLATFORMS = [Platform.SENSOR, Platform.BINARY_SENSOR]
+SIGNAL = f"{DOMAIN}_update"  # sent after each projection: the entities read the new advice
 
 
 @dataclass
@@ -39,6 +43,7 @@ class Runtime:
     cols: dict = field(default_factory=dict)
     reports: dict = field(default_factory=dict)
     payload: dict | None = None
+    advice: dict = field(default_factory=dict)
     built: float = 0.0
     project: Callable[[], Awaitable[None]] | None = None
 
@@ -62,19 +67,22 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             return
         try:
             rt.payload = await _async_payload(hass, rt)
+            rt.advice = rt.payload.get("advice") or {}
             rt.built = time.time()
+            async_dispatcher_send(hass, SIGNAL)
         except Exception:  # noqa: BLE001
             _LOGGER.exception("House inertia projection failed")
 
     rt.project = project
     entry.async_on_unload(async_track_time_change(hass, fit, hour=3, minute=30, second=0))
     entry.async_on_unload(async_track_time_interval(hass, project, timedelta(minutes=30)))
+    await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     entry.async_create_background_task(hass, fit(), "house_inertia first fit")
     return True
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
-    return True
+    return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
 
 
 def _lang(hass: HomeAssistant) -> str:
@@ -97,8 +105,12 @@ async def _async_payload(hass: HomeAssistant, rt: Runtime) -> dict:
     proj = await hass.async_add_executor_job(model.project, rt.cols, cfg, rt.t0, rt.reports, forecast, lat, lon, hour_of)
     now = time.time() // panel.STEP * panel.STEP
     cols_q = await data.async_series(hass, keys, now - (panel.PAST + 1) * panel.STEP, panel.PAST + 1, panel.STEP)
-    return await hass.async_add_executor_job(
+    hh, mm = (int(x) for x in str(cfg.get("wake", "07:30")).split(":")[:2])
+    adv = await hass.async_add_executor_job(model.advice, rt.cols, cfg, rt.t0, rt.reports, proj, lat, lon, hour_of,
+                                            hh + mm / 60, float(cfg.get("cold", 17.0)))
+    out = await hass.async_add_executor_job(
         panel.payload, cfg, cols_q, now, rt.t0, rt.cols, rt.reports, proj, lat, lon, _lang(hass), labels(hass, _lang(hass)))
+    return out | {"advice": adv}
 
 
 @websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/zones"})

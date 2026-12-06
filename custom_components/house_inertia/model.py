@@ -909,6 +909,114 @@ def project(cols: dict, cfg: dict, t0: float, reports: dict, forecast: list[dict
     return result
 
 
+# --- what if: the house's tonight and tomorrow morning under a schedule of the circuit, with or without the stove ---
+
+EVENING = 21  # h: the evening setback starts. ponytail: the usual program's hour, an option if a house differs
+
+
+def _house_start(g: dict, cols: dict, cfg: dict, m: dict) -> tuple[dict, list[float]]:
+    """The house series and its state [Ti, Tm, Qu] at the start of the first hour after the data (filtered on 7 days)."""
+    z = house_series(g, cols, cfg)
+    lo = max(m["lo"], g["n"] - 7 * 24)
+    y, u, wide = _gdata(z, m["names"], lo, g["n"])
+    _, xs, _ = G.kalman(m["p"], m["gains"], y, u, keep=True, wide=wide)
+    ad, bd, _, _, _ = G.discretise(m["p"], m["gains"])
+    x = xs[-1][:3]
+    return z, [sum(a * v for a, v in zip(ad[i], x)) + sum(b * v for b, v in zip(bd[i], u[-1])) for i in range(3)]
+
+
+def house_whatif(z: dict, x0: list[float], m: dict, fut: dict, caps: list[float], target: float,
+                 stove: bool = True) -> tuple[list[float], list[float]]:
+    """The house's hour means and the circuit's kWh over fut's hours. The circuit is a thermostat to `target` bounded
+    by caps[j] (0 off, 1 free, a part of the hour); the unknown heat follows its hour-of-day habit, without the stove
+    capped at its usual level (the median hour). fut: ts, out, sun, flow, habit (input name -> hourly list)."""
+    ad, bd, _, c, d = G.discretise(m["p"], m["gains"])
+    names, gains = m["names"], m["gains"]
+    base = median(m["qu"])
+    x, temps, kwh = list(x0), [], []
+    for j, t in enumerate(fut["ts"]):
+        q = m["qu"][int(t // H) % 24]
+        x[2] = max(q if stove else min(q, base), 0.0)
+
+        def row(frac):
+            r = [fut["out"][j]]
+            for nm in names:
+                if nm == "central":
+                    r.append(frac * max(fut["flow"] - x[0], 0.0))
+                elif nm == "sun":
+                    r.append(fut["sun"][j])
+                else:
+                    r.append(fut["habit"].get(nm, [0.0] * len(fut["ts"]))[j])
+            return r
+
+        def mean(r):
+            return sum(a * v for a, v in zip(c, x)) + sum(a * v for a, v in zip(d, r))
+
+        frac = 0.0
+        if "central" in names and caps[j] > 0:
+            y0, y1 = mean(row(0.0)), mean(row(1.0))
+            frac = min(max((target - y0) / (y1 - y0), 0.0), caps[j]) if y1 > y0 else 0.0
+        r = row(frac)
+        temps.append(mean(r))
+        kwh.append(gains[names.index("central")] * r[1 + names.index("central")] if "central" in names else 0.0)
+        x = [sum(a * v for a, v in zip(ad[i], x)) + sum(b * v for b, v in zip(bd[i], r)) for i in range(3)]
+    return temps, kwh
+
+
+def advice(cols: dict, cfg: dict, t0: float, reports: dict, pr: dict, lat: float, lon: float, hour_of,
+           wake: float = 7.5, cold: float = 17.0) -> dict:
+    """What the inertia says for tonight: the latest restart of the circuit that keeps the usual temperature at the
+    wake-up hour (with and without the stove), the circuit's kWh the stove saves, and per reliable room its minimum
+    before the wake-up, whether it falls under `cold`, and the hours until it is back within 0.5 K of its setpoint."""
+    fts, out = pr["ts"], {"zones": {}}
+    wh = int(wake)
+    w = next((j for j, t in enumerate(fts) if hour_of(t) == wh), None)
+    for name, zp in pr["zones"].items():
+        rep = reports.get(name) or {}
+        if rep.get("quality") not in ("A", "B") or w is None:
+            continue
+        night = [(v, t) for v, t in zip(zp["temp"][1:w + 2], fts) if v is not None]
+        lo_ = min(night) if night else (None, None)
+        back = next((j for j, (v, s) in enumerate(zip(zp["temp"], [zp["set"][0]] + list(zp["set"])))
+                     if s is not None and v is not None and abs(v - s) <= 0.5), None) if any(zp["set"]) else None
+        out["zones"][name] = {"min": lo_[0] and round(lo_[0], 1), "at": lo_[1], "cold": lo_[0] is not None and lo_[0] < cold,
+                              "back_h": back, "tau": rep.get("tau")}
+    h = reports.get("_house") or {}
+    m = h.get("model")
+    if not m or not h.get("tau") or h["tau"] >= 500 or w is None or "central" not in m["names"]:
+        return out
+    g = globals_(cols, cfg, t0, H, lat, lon)
+    z, x0 = _house_start(g, cols, cfg, m)
+    ts = g["ts"]
+    hist = [v for v, t in zip(z["temp"][-7 * 24:], ts[-7 * 24:]) if v is not None and hour_of(t) == wh]
+    if not hist:
+        return out
+    target = median(hist)
+    hot = [f for f, fr in list(zip(g["flow"], g["central"]))[-7 * 24:] if f is not None and fr and fr > 0.5]
+    fut = {"ts": fts[:w + 1], "out": pr["out"], "sun": pr["sun"], "flow": median(hot) if hot else 35.0,
+           "habit": {nm: [(hour_profile(ts, z["U"][nm], hour_of, 7)[hour_of(t)] or 0.0) for t in fts[:w + 1]]
+                     for nm in m["names"] if nm not in ("central", "sun")}}
+    eve = max([j for j in range(w) if hour_of(fts[j]) == EVENING] or [0])
+
+    def run(r: float, stove: bool):  # off from the evening to r (hours after fts[0], quarter hours)
+        caps = [1.0 if j < eve or j >= r else 0.0 if j + 1 <= r else (j + 1 - r) for j in range(w + 1)]
+        return house_whatif(z, x0, m, fut, caps, target, stove)
+
+    res = {}
+    for stove in (True, False):
+        best = eve
+        for q in range(eve * 4, w * 4 + 1):  # the latest restart that still makes the wake-up hour
+            if run(q / 4, stove)[0][w] >= target - 0.2:
+                best = q / 4
+        temps, kwh = run(best, stove)
+        res[stove] = (best, temps, kwh)
+    (r1, t1, k1), (r0, t0_, k0) = res[True], res[False]
+    holds = next((fts[j] for j in range(eve, w + 1) if run(w + 1, True)[0][j] < target - 0.5), None)
+    out.update({"target": round(target, 1), "wake": fts[w], "restart": fts[0] + r1 * H, "restart_nostove": fts[0] + r0 * H,
+                "wake_temp": round(t1[w], 1), "holds_until": holds, "stove_kwh": round(sum(k0) - sum(k1), 1)})
+    return out
+
+
 if __name__ == "__main__":
     import random
 
@@ -991,6 +1099,11 @@ if __name__ == "__main__":
     # by day, away from the stove evenings, the emulated thermostat holds about 20
     day = [v for v, t in zip(room["temp"][1:], pr["ts"]) if 9 <= int(t // H) % 24 < 17]
     assert all(abs(v - 20) < 0.6 for v in day), day
+    adv = advice(cols, cfg, t0, reps, pr, 47.2, -1.55, lambda ts: int(ts // H) % 24)
+    print("advice", {k: v for k, v in adv.items() if k != "zones"}, adv["zones"])
+    assert adv["restart"] <= adv["restart_nostove"] or adv["stove_kwh"] >= 0, adv
+    assert adv["stove_kwh"] > 0 and abs(adv["wake_temp"] - adv["target"]) <= 0.3, adv
+    assert adv["wake"] - 24 * H < adv["restart"] <= adv["wake"], adv
     few = {k: v[:60] for k, v in cols.items()}
     assert analyse(few, cfg, t0, 47.2, -1.55, grey=False)["Room"]["state"] == "learning"
     print("ok tau", rep["tau"], "fast", rep["tau_fast"], "err24", rep["err24"], rep["quality"], "stove", rep["stove"],
