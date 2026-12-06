@@ -1,0 +1,53 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "House diagnosis",
+        "description": "Finds your rooms, thermometers and heat sources, then tests them on the last 10 days. Nothing to fill in: this can take a few seconds."
+      },
+      "confirm": {
+        "title": "Diagnosis result",
+        "description": "{report}\n\nOnly questions where the data is ambiguous are asked below, with the best guess selected.",
+        "data": {
+          "zones": "Rooms",
+          "stove": "Stove signal"
+        },
+        "data_description": {
+          "zones": "Uncheck a room to leave it out."
+        }
+      }
+    },
+    "error": {
+      "no_zone": "Select at least one room."
+    },
+    "abort": {
+      "already_configured": "[%key:common::config_flow::abort::single_instance_allowed%]",
+      "no_zone": "No room with a thermometer or a thermostat was found. Assign them to areas first."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "House diagnosis",
+        "description": "Runs the diagnosis again on the last 10 days and replaces the current configuration."
+      },
+      "confirm": {
+        "title": "Diagnosis result",
+        "description": "{report}\n\nOnly questions where the data is ambiguous are asked below, with the best guess selected.",
+        "data": {
+          "zones": "Rooms",
+          "stove": "Stove signal"
+        },
+        "data_description": {
+          "zones": "Uncheck a room to leave it out."
+        }
+      }
+    },
+    "error": {
+      "no_zone": "Select at least one room."
+    },
+    "abort": {
+      "no_zone": "No room with a thermometer or a thermostat was found. Assign them to areas first."
+    }
+  }
+}

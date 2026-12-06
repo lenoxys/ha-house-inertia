@@ -1,0 +1,53 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Diagnostic de la maison",
+        "description": "Repère vos pièces, thermomètres et sources de chaleur, puis les teste sur les 10 derniers jours. Rien à remplir : cela peut prendre quelques secondes."
+      },
+      "confirm": {
+        "title": "Résultat du diagnostic",
+        "description": "{report}\n\nSeules les questions où les données sont ambiguës sont posées ci-dessous, avec la meilleure hypothèse présélectionnée.",
+        "data": {
+          "zones": "Pièces",
+          "stove": "Signal du poêle"
+        },
+        "data_description": {
+          "zones": "Décochez une pièce pour l'écarter."
+        }
+      }
+    },
+    "error": {
+      "no_zone": "Choisissez au moins une pièce."
+    },
+    "abort": {
+      "already_configured": "[%key:common::config_flow::abort::single_instance_allowed%]",
+      "no_zone": "Aucune pièce avec un thermomètre ou un thermostat. Rattachez-les d'abord à des zones."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Diagnostic de la maison",
+        "description": "Relance le diagnostic sur les 10 derniers jours et remplace la configuration actuelle."
+      },
+      "confirm": {
+        "title": "Résultat du diagnostic",
+        "description": "{report}\n\nSeules les questions où les données sont ambiguës sont posées ci-dessous, avec la meilleure hypothèse présélectionnée.",
+        "data": {
+          "zones": "Pièces",
+          "stove": "Signal du poêle"
+        },
+        "data_description": {
+          "zones": "Décochez une pièce pour l'écarter."
+        }
+      }
+    },
+    "error": {
+      "no_zone": "Choisissez au moins une pièce."
+    },
+    "abort": {
+      "no_zone": "Aucune pièce avec un thermomètre ou un thermostat. Rattachez-les d'abord à des zones."
+    }
+  }
+}
