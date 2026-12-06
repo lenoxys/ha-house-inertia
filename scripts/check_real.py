@@ -1,12 +1,13 @@
-"""Read-only check of the model on a real Home Assistant: fits each room on the recorded days and prints the result.
+"""Read-only check on a real Home Assistant: discovery, fit of every zone, and a held-out projection.
 
-Usage: python scripts/check_real.py path/to/.env [days]
-The .env holds HASS_URL and HASS_TOKEN. Only reads (history over the websocket), never writes.
+Usage: uv run -q --with websockets python scripts/check_real.py path/to/.env [days] [held_out_days]
+TEMP_<zone>=<entity> overrides a zone's thermometer. The .env holds HASS_URL and HASS_TOKEN. Only reads (registries, states, history over the websocket), never writes.
+The held-out test fits on the days before the last held_out_days (default 2), projects them with the measured
+outdoor temperature as the forecast, and counts how often the measure stays in the +-1 sigma band.
 """
 
 import asyncio
 import json
-import math
 import os
 import sys
 import time
@@ -15,89 +16,114 @@ from datetime import datetime
 import websockets
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "custom_components", "house_inertia"))
+import discover as D  # noqa: E402
 import model as M  # noqa: E402
 
-OUT, FLOW, CENTRAL = "sensor.okofen_aussentemperatur_ist", "sensor.okofen_hk_0_vorlauftemp_ist", "climate.okofen_circuit_de_chauffage_1"
-STOVE, FLOOR, WEATHER = "number.okofen_circuit_de_chauffage_1_decalage_de_la_consigne_telecommande", "sensor.sejour_thermostat_puissance_3", "weather.forecast_home"
-ZONES = {
-    "Salon (sonde ÖkoFEN)": ("sensor.okofen_hk_0_raumtemp_ist", []),
-    "Salon (Aqara)": ("sensor.salon_climate_sensor_salon_temperature", []),
-    "Séjour": ("sensor.sejour_thermostat_temperature", ["binary_sensor.ajax_sejour_toilette_porte"]),
-    "Suite parentale": ("sensor.suite_parentale_thermometre_parentale_temperature", []),
-    "Bureau": ("sensor.bureau_sonde_temperature_temperature", ["binary_sensor.ajax_sejour_bureau_porte"]),
-    "Chambre bas": ("sensor.chambre_bas_chambre_bas_temperature", []),
-    "Chambre bleue (tête)": ("sensor.radiateur_temperature_7", []),
-}
+LAT, LON = float(os.environ.get("LAT", 47.2)), float(os.environ.get("LON", -1.55))
 
 
-def num(v):
+def value(kind, s, a):
+    """As data._value (kept in step by hand: data.py needs Home Assistant)."""
+    if s in (None, "unknown", "unavailable"):
+        return None
     try:
-        return float(v)
-    except (TypeError, ValueError):
+        return {"num": lambda: float(s), "kw": lambda: float(s) / (1000 if a.get("unit_of_measurement") == "W" else 1),
+                "heating": lambda: float(a.get("hvac_action") == "heating"), "on": lambda: float(s == "on"),
+                "cloud": lambda: float(a["cloud_coverage"]), "setpoint": lambda: float(a["temperature"])}[kind]()
+    except (KeyError, TypeError, ValueError):
         return None
 
 
-async def history(env, ids, start, end):
-    url = env["HASS_URL"].rstrip("/").replace("http", "ws", 1) + "/api/websocket"
-    async with websockets.connect(url, max_size=None) as ws:
-        await ws.recv()
-        await ws.send(json.dumps({"type": "auth", "access_token": env["HASS_TOKEN"]}))
-        await ws.recv()
-        await ws.send(json.dumps({"id": 1, "type": "history/history_during_period", "start_time": datetime.fromtimestamp(start).astimezone().isoformat(),
-                                  "end_time": datetime.fromtimestamp(end).astimezone().isoformat(), "entity_ids": ids,
-                                  "minimal_response": False, "no_attributes": False, "significant_changes_only": False}))
-        return json.loads(await ws.recv())["result"]
+class HA:
+    def __init__(self, env):
+        self.env, self.id = env, 0
+
+    async def __aenter__(self):
+        url = self.env["HASS_URL"].rstrip("/").replace("http", "ws", 1) + "/api/websocket"
+        self.ws = await websockets.connect(url, max_size=None)
+        await self.ws.recv()
+        await self.ws.send(json.dumps({"type": "auth", "access_token": self.env["HASS_TOKEN"]}))
+        await self.ws.recv()
+        return self
+
+    async def __aexit__(self, *a):
+        await self.ws.close()
+
+    async def call(self, msg):
+        self.id += 1
+        await self.ws.send(json.dumps({"id": self.id, **msg}))
+        while True:
+            r = json.loads(await self.ws.recv())
+            if r.get("id") == self.id:
+                return r["result"]
+
+    async def series(self, keys, t0, n):
+        if not keys:
+            return {}
+        ids = sorted({k.split(":", 1)[1] for k in keys})
+        h = await self.call({"type": "history/history_during_period", "start_time": datetime.fromtimestamp(t0).astimezone().isoformat(),
+                             "end_time": datetime.fromtimestamp(t0 + n * 3600).astimezone().isoformat(), "entity_ids": ids,
+                             "minimal_response": False, "no_attributes": False, "significant_changes_only": False})
+        out = {}
+        for k in keys:
+            kind, e = k.split(":", 1)
+            out[k] = M.means([(r.get("lu") or r.get("lc"), value(kind, r.get("s"), r.get("a") or {})) for r in h.get(e, [])], t0, n)
+        return out
 
 
-def changes(rows, value):
-    out = []
-    for r in rows:
-        t = r.get("lu") or r.get("lc")
-        out.append((t, value(r.get("s"), r.get("a") or {})))
-    return out
+def fmt(rep):
+    if rep["tau"] is None:
+        return f"{rep['state']} ({rep['hours']}/{rep['needed']} h)"
+    e = rep["err"]
+    eff = ", ".join(f"{x['label']} {x['k']:+.1f} K (t {x['t']:+.0f})" for x in rep["effects"])
+    return (f"{rep['state']} tau {rep['tau']} h (fast {rep['tau_fast']}, rel SE {rep['tau_rel_se']}) {rep['hours']} h, quality {rep['quality']}, "
+            f"stove {rep['stove']}, err 1/6/24/48 h {e[0]}/{e[5]}/{e[23]}/{e[47]} K{' held-out' if rep['held_out'] else ' in-sample'}\n"
+            f"    {eff}\n    no effect: {', '.join(x['label'] for x in rep['none']) or '-'}")
 
 
-def main():
+async def main():
     env = dict(line.strip().split("=", 1) for line in open(sys.argv[1]) if "=" in line)
     days = int(sys.argv[2]) if len(sys.argv) > 2 else 10
+    held = int(sys.argv[3]) if len(sys.argv) > 3 else 2
     end = time.time() // 3600 * 3600
-    start = end - days * 86400
-    n = days * 24
-    ids = [OUT, FLOW, CENTRAL, STOVE, FLOOR, WEATHER] + [z[0] for z in ZONES.values()] + [d for z in ZONES.values() for d in z[1]]
-    h = asyncio.run(history(env, ids, start - 86400, end))
-    s = lambda e, f=lambda v, a: num(v): M.means(changes(h.get(e, []), f), start, n)  # noqa: E731
-    out, flow = s(OUT), s(FLOW)
-    central = s(CENTRAL, lambda v, a: None if v in ("unavailable", "unknown") else float(a.get("hvac_action") == "heating"))
-    probe = s("sensor.okofen_hk_0_raumtemp_ist")
-    # the stove from the probe in its room: a fast rise the circuit does not explain, kept while it goes on rising
-    stove = [0.0] * n
-    for k in range(n - 1):
-        if None in (probe[k], probe[k + 1], central[k]):
+    t0, n = end - days * 86400, days * 24
+    async with HA(env) as ha:
+        regs = [await ha.call({"type": t}) for t in ("config/area_registry/list", "config/device_registry/list", "config/entity_registry/list", "get_states")]
+        cfg, questions = D.discover(*regs)
+        probe = (cfg.get("central") or {}).get("probe")
+        cols = await ha.series(M.columns(cfg) | ({f"num:{probe}"} if probe else set()), t0, n)
+        info = D.finish(cfg, cols.get(f"num:{probe}"), {z["name"]: cols[f"num:{z['temp']}"] for z in cfg["zones"]})
+        for z in cfg["zones"]:  # TEMP_<zone name>=<entity> overrides a thermometer, to compare
+            z["temp"] = os.environ.get(f"TEMP_{z['name']}", z["temp"])
+        cols |= await ha.series(M.columns(cfg) - cols.keys(), t0, n)
+    labels = {s["entity_id"]: s["attributes"].get("friendly_name", s["entity_id"]) for s in regs[3]}
+    labels |= {"central": "Radiateurs (central)", "stove": "Poêle", "sun": "Soleil"}
+    print(f"{days} days. outdoor {cfg['outdoor']}, weather {cfg['weather']}, central {cfg['central']}, stove {cfg['stove']}")
+    print(f"probe -> {info['zone']} {({k: round(v, 2) for k, v in info['devs'].items()})}; questions {questions}")
+    g = M.globals_(cols, cfg, t0, M.H, LAT, LON)
+    print(f"stove hours detected {sum(g['stove'] or [])}, central heating hours {sum(v or 0 for v in g['central'] or []):.0f}")
+    started = time.time()
+    reports = M.analyse(cols, cfg, t0, LAT, LON, labels)
+    print(f"analyse {time.time() - started:.0f} s")
+    for z in cfg["zones"]:
+        print(f"\n{z['name']} ({z['temp']}, sources {list(z['sources'])}): {fmt(reports[z['name']])}")
+
+    # held-out: fit before the last `held` days, project them with the measured outdoor and clouds as the forecast
+    cut = n - held * 24
+    train = {k: v[:cut] for k, v in cols.items()}
+    reps = M.analyse(train, cfg, t0, LAT, LON, labels)
+    fc = [{"t": t0 + k * 3600, "out": cols[M._outdoor_key(cfg)][k], "cloud": (cols.get(f"cloud:{cfg['weather']}") or [None] * n)[k]} for k in range(cut, n)]
+    pr = M.project(train, cfg, t0, reps, fc, LAT, LON, steps=min(M.HORIZON, n - cut))
+    print(f"\nheld-out {held} days (fit on {days - held} days, projected with measured outdoor):")
+    for name, p in pr["zones"].items():
+        meas = cols[f"num:{next(z['temp'] for z in cfg['zones'] if z['name'] == name)}"][cut:]
+        pairs = [(a, b, u) for a, b, u in zip(p["temp"][1:], meas, p["unc"]) if b is not None and u]
+        if not pairs:
             continue
-        rise = probe[k + 1] - probe[k]
-        stove[k] = float(rise >= 0.8 and central[k] < 0.5 or k and stove[k - 1] and rise >= 0.2)
-    floor = s(FLOOR, lambda v, a: None if num(v) is None else num(v) / 1000)
-    cloud = s(WEATHER, lambda v, a: num(a.get("cloud_coverage")))
-    lat, lon = float(os.environ.get("LAT", 47.2)), float(os.environ.get("LON", -1.55))
-    ts = [start + k * 3600 for k in range(n)]
-    sun = [sum(M.sun(t + m * 600, lat, lon, c) for m in range(6)) / 6 if c is not None else M.sun(t + 1800, lat, lon, 50) for t, c in zip(ts, cloud)]
-    print(f"{days} days, stove hours {sum(1 for v in stove if v)}, central heating hours {sum(v or 0 for v in central):.0f}, floor kWh {sum(v or 0 for v in floor):.0f}")
-    for name, (temp_id, doors) in ZONES.items():
-        temp = s(temp_id)
-        rad = [None if c is None or f is None or t is None else c * max(f - t, 0) for c, f, t in zip(central, flow, temp)]
-        inputs = {"radiateurs": rad, "poêle": stove, "plancher": floor, "soleil": sun}
-        for i, d in enumerate(doors):
-            inputs[f"porte{i}"] = s(d, lambda v, a: None if v in ("unavailable", "unknown") else float(v == "on"))
-        m = M.fit(temp, out, inputs, frozenset(k for k in inputs if k.startswith("porte")))
-        if m["state"] != "ready":
-            print(f"\n{name}: {m}")
-            continue
-        used = {k: v for k, v in inputs.items() if k in m["gains"]}
-        bt = M.backtest(m, temp, out, used, list(range(0, n - 25, 6)))
-        eff = ", ".join(f"{k} {g:+.2f} (t {m['t'][k]:+.0f})" for k, g in m["gains"].items())
-        print(f"\n{name}: tau {m['tau']} h, {m['hours']} h, d0 {m['d0']:+.1f}, sigma {m['sigma']} K/h, erreur 6 h {bt[5]} / 12 h {bt[11]} / 24 h {bt[23]} K")
-        print(f"  {eff}   | sans effet : {m['none']}")
+        inside = sum(1 for a, b, u in pairs if abs(a - b) <= u) / len(pairs)
+        rmse = (sum((a - b) ** 2 for a, b, _ in pairs) / len(pairs)) ** 0.5
+        print(f"  {name}: rmse {rmse:.2f} K over {len(pairs)} h, in band {inside:.0%}, thermostat on {p['main']}")
 
 
 if __name__ == "__main__":
-    main()
+    asyncio.run(main())
