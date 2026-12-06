@@ -19,7 +19,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "custom_compone
 import discover as D  # noqa: E402
 import model as M  # noqa: E402
 
-LAT, LON = float(os.environ.get("LAT", 47.2)), float(os.environ.get("LON", -1.55))
+LAT = LON = None  # from the Home Assistant configuration
 
 
 def value(kind, s, a):
@@ -90,6 +90,9 @@ async def main():
     end = time.time() // 3600 * 3600
     t0, n = end - days * 86400, days * 24
     async with HA(env) as ha:
+        global LAT, LON
+        conf = await ha.call({"type": "get_config"})
+        LAT, LON = conf["latitude"], conf["longitude"]
         regs = [await ha.call({"type": t}) for t in ("config/area_registry/list", "config/device_registry/list", "config/entity_registry/list", "get_states")]
         cfg, questions = D.discover(*regs)
         probe = (cfg.get("central") or {}).get("probe")
