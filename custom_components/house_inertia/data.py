@@ -25,8 +25,8 @@ def _value(kind: str, state: str | None, attrs: dict) -> float | None:
     try:
         if kind == "num":
             return float(state)
-        if kind == "kw":  # W sensors are the common case, kW ones are kept as they are
-            return float(state) / (1000 if attrs.get("unit_of_measurement") == "W" else 1)
+        if kind == "kw":  # W (or VA: a meter's apparent power) sensors are the common case, kW ones are kept as is
+            return float(state) / (1000 if attrs.get("unit_of_measurement") in ("W", "VA") else 1)
         if kind == "heating":
             return float(attrs.get("hvac_action") == "heating")
         if kind == "on":

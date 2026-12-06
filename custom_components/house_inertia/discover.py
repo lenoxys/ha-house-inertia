@@ -141,8 +141,20 @@ def discover(areas: list[dict], devices: list[dict], entities: list[dict], state
     if stoves:
         questions.append({"key": "stove", "options": ["detection", *stoves], "default": "detection"})
 
+    # ---- energy: the buffer's burner and probes, its solar circuit (ÖkoFEN entity names), the house's grid meter
+    # ponytail: ÖkoFEN names only and a 25 kW burner; a config flow question when another installation needs it
+    ids = sorted(e["entity_id"] for e in ents)
+    first = lambda pat: next((i for i in ids if re.search(pat, i)), None)  # noqa: E731
+    probes = [p for p in (first(rf"^sensor\.\w*_{x}$") for x in ("pu_0_einschaltfuehler_ist", "pu_0_ausschaltfuehler_ist",
+                                                                   "ww_0_einschaltfuehler_ist", "sk_0_speichertemp_ist")) if p]
+    burner = first(r"^binary_sensor\.\w*(bruleur|burner)$")
+    buffer = {"burner": burner, "kw": 25.0, "probes": probes, "bottom": first(r"^sensor\.\w*_sk_0_speichertemp_ist$"),
+              "pump": first(r"^sensor\.\w*_sk_0_pumpe$"), "collector": first(r"^sensor\.\w*_sk_0_kollektortemp_ist$")} \
+        if burner and len(probes) >= 2 else None
+    grid = first(r"^sensor\.\w*(papp|linky)\w*$")
+
     cfg = {"outdoor": outs[0]["entity_id"] if outs else None, "weather": wx[0]["entity_id"] if wx else None,
-           "central": central, "stove": None, "zones": zones}
+           "central": central, "stove": None, "zones": zones, "buffer": buffer, "grid": grid}
     return cfg, questions
 
 
