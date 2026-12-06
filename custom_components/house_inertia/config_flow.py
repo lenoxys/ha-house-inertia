@@ -16,6 +16,8 @@ from . import data, discover, model
 DOMAIN = "house_inertia"
 DAYS = 10
 
+MIN_EFFECT = 0.05  # K/h
+
 # The few words of the report (the form texts live in strings.json / translations).
 WORDS = {
     "fr": {
@@ -26,6 +28,7 @@ WORDS = {
         "central_zone": "sonde de pièce proche de {zone}", "stove": "Poêle", "stove_hours": "{h} h détectées",
         "stove_entity": "signal {e}", "none_found": "aucun", "temp": "Thermomètre", "stove_field": "Signal du poêle",
         "detection": "Détection par les données", "failed": "calcul impossible",
+        "nbr": "influence de la pièce voisine", "dropped": "écartée : sa sonde lit {t} °C en médiane, pas une pièce chauffée",
     },
     "en": {
         "title": "House inertia", "probe": "probe", "err": "24 h error", "learning": "learning {h}/{n} h",
@@ -35,6 +38,7 @@ WORDS = {
         "central_zone": "room probe closest to {zone}", "stove": "Stove", "stove_hours": "{h} h detected",
         "stove_entity": "signal {e}", "none_found": "none", "temp": "Thermometer", "stove_field": "Stove signal",
         "detection": "Detection from the data", "failed": "calculation failed",
+        "nbr": "influence of the neighbour room", "dropped": "left out: its sensor reads {t} °C median, not a heated room",
     },
 }
 
@@ -76,10 +80,13 @@ def _report(cfg: dict, reports: dict, info: dict, cols: dict, lang: str) -> str:
         elif r.get("state") == "unidentifiable":
             head += " · " + w["unid"]
         lines = [head]
-        lines += [f"- ✓ {w['heats']} : {e['label']} {_f(e['k'], 1, lang) if e['k'] < 0 else '+' + _f(e['k'], 1, lang)} K/h"
-                  for e in r.get("effects", [])]
-        lines += [f"- ✗ {w['none']} : {e['label']}" for e in r.get("none", [])]
+        eff = [e for e in r.get("effects", []) if abs(e["k"]) >= MIN_EFFECT]  # under 0.05 K/h: no effect worth a word
+        lines += [f"- {'↔ ' + w['nbr'] if e['kind'] == 'neighbour' else '✓ ' + w['heats']} : {e['label']} "
+                  f"{_f(e['k'], 1, lang) if e['k'] < 0 else '+' + _f(e['k'], 1, lang)} K/h" for e in eff]
+        lines += [f"- ✗ {w['none']} : {e['label']}" for e in r.get("none", []) + [e for e in r.get("effects", []) if e not in eff]]
         blocks.append("\n".join(lines))
+    for name, med in (info.get("dropped") or {}).items():
+        blocks.append(f"**{name}** — " + w["dropped"].format(t=_f(med, 0, lang)))
     c = cfg["central"]
     stove = cfg["stove"] or {}
     if "entity" in stove:
@@ -118,6 +125,10 @@ class _Diagnosis:
         cols = await data.async_series(hass, want, t0, n)
         zone_series = {z["name"]: cols.get(f"num:{z['temp']}", [None] * n) for z in cfg["zones"]}
         info = discover.finish(cfg, cols.get(f"num:{probe}") if probe else None, zone_series)
+        asked = {q["key"] for q in info["questions"]}
+        kept = {z["name"] for z in cfg["zones"]}
+        self._questions = [q for q in self._questions if q["key"] not in asked and (q["key"] == "stove" or q["key"][5:] in kept)] \
+            + info["questions"]
         # finish() may have changed the thermometer, setpoint or stove probe: fetch only what is missing
         missing = model.columns(cfg) - cols.keys()
         if missing:

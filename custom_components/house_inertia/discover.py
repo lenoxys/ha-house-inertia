@@ -93,9 +93,8 @@ def discover(areas: list[dict], devices: list[dict], entities: list[dict], state
 
         ranked = sorted(temps, key=lambda e: (-score(e), e["entity_id"]))
         name = a["name"]
-        if len(ranked) > 1 and score(ranked[0]) > 0 and score(ranked[0]) == score(ranked[1]):
-            tied = [e["entity_id"] for e in ranked if score(e) == score(ranked[0])]
-            questions.append({"key": f"temp:{name}", "options": tied, "default": tied[0]})
+        if len(ranked) > 1:  # the user may pick another thermometer, the best one preselected
+            questions.append({"key": f"temp:{name}", "options": [e["entity_id"] for e in ranked], "default": ranked[0]["entity_id"]})
         sources: dict[str, str] = {}
         for c in climates:
             power = [p for p in mine if dom(p) == "sensor" and p.get("device_id") == c.get("device_id") and c.get("device_id")
@@ -218,13 +217,24 @@ def finish(cfg: dict, probe_series: list | None, zone_series: dict[str, list]) -
     """
     central = cfg["central"]
     probe = central.pop("probe", None) if central else None
+    # a thermometer that does not read like a heated room (garage by the boiler, a sensor on a pipe) is left out
+    dropped = {}
+    for z in list(cfg["zones"]):
+        vals = sorted(v for v in zone_series.get(z["name"], []) if v is not None)
+        if vals and not 5 <= vals[len(vals) // 2] <= 28:
+            dropped[z["name"]] = round(vals[len(vals) // 2], 1)
+            cfg["zones"].remove(z)
+            zone_series = {k: v for k, v in zone_series.items() if k != z["name"]}
     zone, devs = closest_zone(probe_series, zone_series) if probe and probe_series else (None, {})
+    questions = []
     if zone:
         z = next(z for z in cfg["zones"] if z["name"] == zone)
         central["zone"] = zone
         z["setpoint"] = z["setpoint"] or central["climate"]
-        # the probe reads decimals: it replaces a whole-degree thermometer of that zone (never a decimal one)
-        if not zone_series_has_decimals(zone_series[zone]):
+        # the probe is the circuit's own reference and leads the room's sensors (battery ones report hours late):
+        # it becomes the zone's thermometer, the user may keep the other one
+        if z["temp"] != probe:
+            questions.append({"key": f"temp:{zone}", "options": [probe, z["temp"]], "default": probe})
             z["temp"] = probe
     if cfg["stove"] is None:
         sp = probe if probe else None
@@ -232,7 +242,8 @@ def finish(cfg: dict, probe_series: list | None, zone_series: dict[str, list]) -
             best = _responsive(zone_series)
             sp = next((z["temp"] for z in cfg["zones"] if z["name"] == best), None)
         cfg["stove"] = {"probe": sp} if sp else None
-    return {"zone": zone, "devs": devs, "stove_probe": cfg["stove"] and cfg["stove"].get("probe")}
+    return {"zone": zone, "devs": devs, "stove_probe": cfg["stove"] and cfg["stove"].get("probe"), "dropped": dropped,
+            "questions": questions}
 
 
 def zone_series_has_decimals(s: list) -> bool:
@@ -283,7 +294,7 @@ if __name__ == "__main__":
     assert cfg["central"] == {"climate": "climate.okofen_hk1", "flow": "sensor.okofen_vorlauftemp_ist", "zone": None,
                               "probe": "sensor.okofen_raumtemp_ist"}
     assert cfg["outdoor"] == "sensor.okofen_aussentemperatur_ist" and cfg["weather"] == "weather.home"
-    assert [x["key"] for x in q] == ["stove"], q
+    assert {x["key"] for x in q} >= {"stove"} and all(x["default"] == z[x["key"][5:]]["temp"] for x in q if x["key"] != "stove"), q
     # a tie between two good thermometers asks
     ents2 = [e for e in ents if e["entity_id"] != "sensor.bureau_sonde_temperature"]
     _, q2 = discover(A, D, ents2, sts)
@@ -296,4 +307,7 @@ if __name__ == "__main__":
     info = finish(cfg, probe, series)
     assert cfg["central"]["zone"] == "Salon" and "probe" not in cfg["central"] and cfg["stove"] == {"probe": "sensor.okofen_raumtemp_ist"}
     assert z["Salon"]["setpoint"] == "climate.salon_trv"
+    assert z["Salon"]["temp"] == "sensor.okofen_raumtemp_ist" and info["questions"][0]["key"] == "temp:Salon"
+    junk = {"zones": [{"name": "Garage", "temp": "g", "setpoint": None}], "central": None, "stove": {"entity": "x"}}
+    assert finish(junk, None, {"Garage": [35.0] * 48})["dropped"] == {"Garage": 35.0} and junk["zones"] == []
     print("discover self-check ok")
