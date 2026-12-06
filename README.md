@@ -1,5 +1,7 @@
 # House inertia
 
+[![Open your Home Assistant instance and open a repository inside the Home Assistant Community Store.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=lenoxys&repository=ha-house-inertia&category=integration)
+
 > Experimental (0.1.x): the per-room figures need 2 to 4 weeks of data; rooms not reliable yet are greyed out in the panel.
 
 Home Assistant integration that learns the thermal inertia of each room from the recorder and shows, in a
