@@ -21,6 +21,8 @@ const T = {
     whyInertia: "A room follows the heating with a delay. I measure that delay to predict its temperature.",
     qLearn: "learning", qA: "reliable", qB: "fair", qC: "not reliable yet",
     resTau: "responds in {t} h", resErr: "error {e} °C", resNone: "not identifiable yet", resLearn: "{n}/{m} h of data so far; it improves on its own.", resNoneTip: "The data cannot yet support a model for this room. If its only probe is on a radiator, add a thermometer in the room.", resOk: "{n} h of data, error at 24 h {e} °C.", resFair: "Usable, still improving: {n}/{m} h of data.",
+    resRad: "probe on the radiator head", resRadTip: "Its only probe is on the radiator head: it measures the radiator, not the room. → Add a thermometer away from the radiator.", resLittle: "little useful data", resLittleTip: "The probe is fine, but little useful data yet ({n}/{m} h): the room barely changed temperature. It improves on its own.",
+    resSoon: "{n}/{m} h of data. Already ±{e} °C: reliable in ~{d} days.", stoveEff: "the stove warms it +{v} K/h", radN: "Radiators ({n})",
     stoveSeen: "🔥 {h} h of stove spotted over 10 days, with no sensor: I recognise them in the data.",
     probeNote: "A thermometer at 1.5 m, away from radiator, window and sun, tells the room's temperature.",
     q7: "When do you want to be warm?", h7: "Tell me when the house should be warm. I guessed hours from your meter: correct them if needed.",
@@ -70,6 +72,8 @@ const T = {
     whyInertia: "Une pièce suit le chauffage avec retard. Je mesure ce retard pour prévoir sa température.",
     qLearn: "en apprentissage", qA: "fiable", qB: "moyenne", qC: "pas encore fiable",
     resTau: "réagit en {t} h", resErr: "erreur {e} °C", resNone: "pas encore identifiable", resLearn: "{n}/{m} h de données pour l'instant ; ça s'améliore tout seul.", resNoneTip: "Les données ne permettent pas encore de caler un modèle pour cette pièce. Si sa seule sonde est sur un radiateur, ajoute un thermomètre dans la pièce.", resOk: "{n} h de données, erreur à 24 h {e} °C.", resFair: "Utilisable, s'améliore encore : {n}/{m} h de données.",
+    resRad: "sonde sur la tête du radiateur", resRadTip: "Sa seule sonde est sur la tête du radiateur : elle mesure le radiateur, pas la pièce. → Ajoute un thermomètre loin du radiateur.", resLittle: "peu de données utiles", resLittleTip: "La sonde est bonne, mais peu de données utiles pour l'instant ({n}/{m} h) : la pièce a peu changé de température. Ça s'améliore tout seul.",
+    resSoon: "{n}/{m} h de données. Déjà ±{e} °C : fiable dans ~{d} jours.", stoveEff: "le poêle la chauffe de +{v} K/h", radN: "Radiateurs ({n})",
     stoveSeen: "🔥 {h} h de poêle repérées sur 10 jours, sans capteur : je les reconnais dans les données.",
     probeNote: "Un thermomètre à 1,5 m, loin du radiateur, de la fenêtre et du soleil, donne la vraie température de la pièce.",
     q7: "Quand veux-tu avoir chaud ?", h7: "Dis-moi quand la maison doit être chaude. J'ai deviné des horaires d'après ton compteur : corrige-les si besoin.",
@@ -162,7 +166,7 @@ input[type=checkbox]{width:18px;height:18px;accent-color:var(--pri);flex:none}
 .res{border-bottom:1px solid var(--rule);padding:9px 2px}.res:last-child{border:0}.res .top{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}.res small{display:block;color:var(--mute)}.res select{margin-top:6px;max-width:100%}
 .badge{font-size:12px;padding:2px 8px;border-radius:999px;white-space:nowrap;cursor:help;flex:none}.b-A{background:color-mix(in srgb,var(--ok) 18%,transparent);color:var(--ok)}.b-B{background:color-mix(in srgb,#e0a100 22%,transparent);color:var(--mid)}.b-C{background:var(--soft);color:var(--mute)}
 .info{font-size:13px;color:var(--mute);margin:10px 0 0}
-.pm{width:100%;min-width:480px;border-collapse:collapse;font-size:13px}.pm th{text-align:left;color:var(--mute);font-weight:500;padding:2px 4px}.pm td{padding:4px;border-top:1px solid var(--rule)}.pm td small{display:block;color:var(--mute)}.pm select{width:100%;min-width:92px;padding:2px}
+.pm{width:100%;min-width:480px;border-collapse:collapse;font-size:13px}.pm th{text-align:left;color:var(--mute);font-weight:500;padding:2px 6px;vertical-align:bottom}.pm td{padding:4px 6px;border-top:1px solid var(--rule);white-space:nowrap}.pm td small{display:block;color:var(--mute)}.pm select{width:auto;padding:2px}
 .tw{overflow-x:auto}.grp{font-weight:700;margin:14px 0 6px}.prow{display:flex;align-items:center;padding:5px 0;border-bottom:1px solid var(--rule)}.prow:last-of-type{border:0}.prow label{display:flex;gap:8px;align-items:center}.prow small{color:var(--mute);margin-left:4px}
 .an-box{text-align:center;padding:30px 0 10px}.an-box ul{list-style:none;margin:16px auto 0;padding:0;max-width:300px;text-align:left}.an-box li{padding:2px 0;color:var(--mute)}.an-box li.ok{color:var(--ink)}
 .big2{font-size:44px;font-weight:700;color:var(--ok);line-height:1.1}.big2 small{font-size:15px;font-weight:400;color:var(--mute)}
@@ -460,18 +464,23 @@ class HouseInertiaWizard extends HTMLElement {
     return `<p>${this.tr("a5")}</p><div class="an-box"><svg width="84" height="84" viewBox="0 0 84 84"><circle cx="42" cy="42" r="36" fill="none" style="stroke:var(--rule)" stroke-width="6"/><circle cx="42" cy="42" r="36" fill="none" style="stroke:var(--pri)" stroke-width="6" id="ring" stroke-dasharray="0 999" transform="rotate(-90 42 42)" stroke-linecap="round"/></svg>
       <p style="margin-top:8px" id="now"></p><p class="help" style="margin:0">${this.tr("wMin")}</p><ul id="anl">${rooms.map(n => `<li><span>· </span>${esc(n)}</li>`).join("")}</ul></div>`;
   }
-  resText(r) {  // one line and one tooltip per room, from the diagnosis result
-    const t = k => this.tr(k), d = [];
-    if (r.tau != null && !r.none) d.push(t("resTau").replace("{t}", this.nf(r.tau, 0)));
-    if (r.err24 != null && !r.none) d.push(t("resErr").replace("{e}", this.nf(r.err24)));
+  resText(r, probe) {  // one line and one tooltip per room, from the diagnosis result (the backend gives no reason: derived here)
+    const t = (k, o) => this.tr(k, o || {}), q = r.quality || "C", n = r.hours ?? 0, m = r.needed ?? 336, bits = [];
+    const isRad = /radiat|radiateur|trv|tête|tete|head/i.test(`${probe?.label || ""} ${probe?.entity || ""}`);
     if (r.none) return {d: t("resNone"), b: t("qC"), c: "C", w: t("resNoneTip")};
-    if (r.state === "learning") return {d: d.join(" · "), b: t("qLearn"), c: r.quality === "A" ? "B" : r.quality || "B", w: t("resLearn").replace("{n}", r.hours ?? 0).replace("{m}", r.needed ?? "")};
-    return {d: d.join(" · "), b: t("q" + (r.quality || "C")), c: r.quality || "C", w: r.quality === "A" ? t("resOk").replace("{n}", r.hours ?? "").replace("{e}", this.nf(r.err24 ?? 0)) : r.quality === "B" ? t("resFair").replace("{n}", r.hours ?? "").replace("{m}", r.needed ?? "") : t("resNoneTip")};
+    if (r.tau != null) bits.push(t("resTau", {t: this.nf(r.tau, 0)}));
+    const st = Array.isArray(r.effects) ? (r.effects.find(e => e.kind === "stove")?.k ?? null) : (typeof r.effects?.stove === "number" ? r.effects.stove : null);  // backend: model effects [{name, label, kind, k}]
+    if (st != null) bits.push(t("stoveEff", {v: this.nf(st)}));
+    else if (r.err24 != null) bits.push(t("resErr", {e: this.nf(r.err24)}));
+    if (q === "C") return isRad ? {d: t("resRad"), b: t("qC"), c: "C", w: t("resRadTip")}
+      : n < m ? {d: [bits[0], t("resLittle")].filter(Boolean).join(" · "), b: t("qC"), c: "C", w: t("resLittleTip", {n, m})} : {d: bits.join(" · "), b: t("qC"), c: "C", w: t("resNoneTip")};
+    if (r.state === "learning" || n < m) return {d: bits.join(" · "), b: t("qLearn"), c: q, w: t("resSoon", {n, m, e: this.nf(r.err24 ?? 0), d: Math.max(1, Math.round((m - n) / 24))})};
+    return {d: bits.join(" · "), b: t("q" + q), c: q, w: q === "A" ? t("resOk", {n, e: this.nf(r.err24 ?? 0)}) : t("resFair", {n, m})};
   }
   b_results() {
     const rs = this.res?.rooms || [];
     return this.heated().map(n => {
-      const r = rs.find(x => x.name === n) || {none: true}, x = this.resText(r), room = this.d.rooms.find(q => q.name === n), p = room?.probes || [];
+      const r = rs.find(x => x.name === n) || {none: true}, room = this.d.rooms.find(q => q.name === n), p = room?.probes || [], x = this.resText(r, p.find(q => q.entity === this.a.temps[n]) || p[0]);
       return `<div class="res"><div class="top"><span>${esc(n)}<small>${esc(x.d)}</small></span><span class="badge b-${x.c}" data-tip="${esc(x.w)}" tabindex="0">${esc(x.b)} ⓘ</span></div>`
         + (p.length > 1 ? `<select data-probe="${esc(n)}" title="${esc(this.tr("thermo"))}">${p.map(q => `<option value="${esc(q.entity)}" ${q.entity === this.a.temps[n] ? "selected" : ""}>🌡 ${esc(q.label)} · ${this.nf(q.value)} °C${q.recommended ? " (" + this.tr("recommended") + ")" : ""}</option>`).join("")}</select>` : "") + "</div>"; }).join("")
       + (this.used().some(([id]) => id === "fire") && this.res?.stove_hours > 0 ? `<p class="info">${this.tr("stoveSeen", {h: Math.round(this.res.stove_hours)})}</p>` : "");
@@ -492,7 +501,7 @@ class HouseInertiaWizard extends HTMLElement {
   }
   b_presets() {
     const t = k => this.tr(k), G = this.groups(), a = this.a;
-    const head = g => g.ents.length > 2 ? `${esc(g.ents[0].name)} +${g.ents.length - 1}` : g.ents.map(e => esc(e.name)).join(", ");
+    const head = g => g.ents.length > 1 ? esc(t("radN").replace("{n}", g.ents.length)) : esc(g.ents[0].name);
     return `<div class="card2"><b>🎛 ${t("pilotTitle")}</b><p class="help" style="margin:2px 0 8px">${t("pilotHelp")}</p><div class="tw"><table class="pm"><tr><th>${t("situation")}</th>${G.map(g => `<th title="${esc(g.ents.map(e => e.name).join(", "))}">${head(g)}</th>`).join("")}</tr>`
       + SIT.map(s => `<tr><td>${SITI[s]} ${t("sit")[s]}<small>${t("sitHelp")[s]}</small></td>${G.map(g => { const cur = a.presets[s][g.ents[0].entity];
         return `<td><select data-ps="${s}|${esc(g.key)}">${g.opts.map(o => `<option ${o === cur ? "selected" : ""}>${esc(o)}</option>`).join("")}</select></td>`; }).join("")}</tr>`).join("") + `</table></div>`

@@ -54,9 +54,9 @@ const burner = {starts: 41, median_min: 25, short: 12, short_threshold: 15, enti
 const mx = [56, 81, 49, 65, 33, 51, 82, 82, 110, 13, 20, 75, 73, 12, 9];
 const dates = ["2026-11-22", "2026-11-23", "2026-11-24", "2026-11-25", "2026-11-26", "2026-11-27", "2026-11-28", "2026-11-29", "2026-11-30", "2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04", "2026-12-05", "2026-12-06"];
 const solar = {days: mx.map((max, i) => ({date: dates[i], max})), sunny: 9, threshold: 50, entity: "sensor.oko_collector"};
-const R = (name, tau, err24, quality, state, hours, none = false) => ({name, tau, err24, quality, state, hours, needed: 336, effects: [], none});
-const result = {stove_hours: 19, rooms: [R("Séjour", 30, .3, "B", "learning", 234), R("Suite Parentale", 70, .3, "B", "learning", 226), R("Salon", 6, .5, "B", "learning", 217), R("Chambre bas", 103, 1.3, "B", "learning", 190),
-  R("Salle à Manger", null, null, "C", "none", 40, true), R("Chambre Orange", null, null, "C", "none", 40, true), R("Chambre Bleu", null, null, "C", "none", 40, true), R("Chambre Verte", null, null, "C", "none", 40, true), R("Bureau", 14, 1.1, "C", "learning", 120)]};
+const R = (name, tau, err24, quality, state, hours, effects = {}) => ({name, tau, err24, quality, state, hours, needed: 336, effects, none: false});
+const result = {stove_hours: 19, rooms: [R("Séjour", 30, .3, "B", "learning", 234), R("Suite Parentale", 70, .3, "B", "learning", 226), R("Salon", 6, .5, "B", "learning", 217, {stove: 4.4}), R("Chambre bas", 103, 1.3, "B", "learning", 190),
+  R("Salle à Manger", null, null, "C", "learning", 40), R("Chambre Orange", null, null, "C", "learning", 40), R("Chambre Bleu", null, null, "C", "learning", 40), R("Chambre Verte", null, null, "C", "learning", 40), R("Bureau", 14, 1.1, "C", "learning", 120)]};
 let t0 = null;
 const fake = {language: lang, themes: {darkMode: dark}, callWS: async msg => {
   await new Promise(r => setTimeout(r, 30));
