@@ -996,8 +996,22 @@ def comfort_block(set_f: list, on_f: list | None = None) -> tuple[int, int | Non
     return start, end, temp
 
 
+def _hm(v) -> float:
+    """"HH:MM" -> hours."""
+    h, m = str(v).split(":")
+    return int(h) + int(m) / 60
+
+
+def wake_hour(cfg: dict, weekend: bool) -> float:
+    """The wake-up hour (h): the internal schedule's start for this day type, else `cfg["wake"]` (default 07:30)."""
+    sch = cfg.get("schedule") or {}
+    if sch.get("enabled") and len(sch.get("weekend" if weekend else "weekday") or []) == 2:
+        return _hm(sch["weekend" if weekend else "weekday"][0])
+    return _hm(cfg.get("wake", "07:30"))
+
+
 def advice(cols: dict, cfg: dict, t0: float, reports: dict, pr: dict, lat: float, lon: float, hour_of,
-           wake: float = 7.5, cold: float = 17.0) -> dict:
+           wake: float = 7.5, cold: float = 17.0, weekday_of=None) -> dict:
     """What the inertia says for tonight: the latest restart of the circuit that keeps the usual temperature at the
     wake-up hour (with and without the stove), the circuit's kWh the stove saves, and per reliable room its minimum
     before the wake-up, whether it falls under `cold`, and the hours until it is back within 0.5 K of its setpoint."""
@@ -1005,6 +1019,8 @@ def advice(cols: dict, cfg: dict, t0: float, reports: dict, pr: dict, lat: float
     n_h = len(next(iter(cols.values())))
     hts = [t0 + k * H for k in range(n_h)]
     zones = {zz["name"]: zz for zz in cfg["zones"]}
+    weekday_of = weekday_of or (lambda ts: time.gmtime(ts).tm_wday)
+    own = cfg.get("schedule") or {}
 
     def block(name: str, zp: dict):
         sch = zones.get(name, {}).get("schedule")
@@ -1012,6 +1028,12 @@ def advice(cols: dict, cfg: dict, t0: float, reports: dict, pr: dict, lat: float
         if sch and f"on:{sch}" in cols:
             prof = hour_profile(hts, cols[f"on:{sch}"], hour_of, 7)  # ponytail: a daily habit of a weekly schedule
             on = [prof[hour_of(t)] for t in fts]
+        elif not sch and own.get("enabled"):
+            # the internal schedule; ponytail: judged at the middle of each forecast hour
+            def at(t):
+                s, e = own["weekend" if weekday_of(t) >= 5 else "weekday"]
+                return 1.0 if _hm(s) <= hour_of(t) + 0.5 < _hm(e) else 0.0
+            on = [at(t) for t in fts]
         return comfort_block(zp["set"], on)
 
     c = (cfg.get("central") or {}).get("zone")
@@ -1174,6 +1196,14 @@ if __name__ == "__main__":
     assert comfort_block([20, 18, 18, 20], None) == (3, 1, 20)
     assert comfort_block([19.5] * 5, None) is None
     assert comfort_block([18, 18, 18, 20], [0, 0, 1, 1]) == (2, None, 20)
+    sched = {"enabled": True, "weekday": ["05:30", "21:00"], "weekend": ["06:00", "22:00"]}
+    assert wake_hour({"schedule": sched}, False) == 5.5 and wake_hour({"schedule": sched}, True) == 6.0
+    assert wake_hour({}, False) == 7.5 and wake_hour({"wake": "06:15", "schedule": {"enabled": False}}, True) == 6.25
+    # the internal schedule gives the comfort block of a room without a helper: a Monday, setpoint flat 19
+    cfg3 = dict(cfg, schedule=sched, central=dict(cfg["central"], zone=None))
+    mon = lambda ts: 0  # noqa: E731
+    adv3 = advice(cols, cfg3, t0, reps, pr, 47.2, -1.55, lambda ts: int(ts // H) % 24, weekday_of=mon)["zones"]["Room"]
+    assert int(adv3["start"] // H) % 24 == 5, adv3  # 05:30 starts the block in the hour 5 slot
     # the comfort step of a room that is not the central circuit's: its heating starts ahead of it
     cfg2 = dict(cfg, central=dict(cfg["central"], zone=None))
     room2 = advice(cols, cfg2, t0, reps, pr, 47.2, -1.55, lambda ts: int(ts // H) % 24)["zones"]["Room"]

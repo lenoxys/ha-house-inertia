@@ -26,14 +26,19 @@ from homeassistant.helpers.event import async_track_point_in_time, async_track_t
 from homeassistant.loader import async_get_integration
 from homeassistant.util import dt as dt_util
 
-from . import data, model, panel
-from .config_flow import DOMAIN, labels
+from . import data, model, panel, pilot, wizard
+from .config_flow import DOMAIN
+from .diagnose import labels
 
 _LOGGER = logging.getLogger(__name__)
 STATIC_URL = f"/{DOMAIN}_static/house-inertia.js"
+WIZARD_URL = f"/{DOMAIN}_static/wizard.js"
+ALLOW_ACTIVE = False  # the pilot's `active` mode sends the presets only when this is True (not delivered in 0.4)
+PILOT_EVERY = timedelta(minutes=5)
+PILOT_KEEP = 7 * 86400  # s: the decision log kept
 FRESH = 300  # s: a payload younger than this is sent as is when the panel opens
 FIT_MAX_AGE = 26 * 3600  # s: a saved fit younger than this is used at start (the nightly fit renews it)
-PLATFORMS = [Platform.SENSOR, Platform.BINARY_SENSOR, Platform.SWITCH]
+PLATFORMS = [Platform.SENSOR, Platform.BINARY_SENSOR, Platform.SWITCH, Platform.SELECT]
 SIGNAL = f"{DOMAIN}_update"  # sent after each projection: the entities read the new advice
 
 
@@ -53,11 +58,20 @@ class Runtime:
     applied: dict = field(default_factory=dict)  # room -> the last preheat sent {at, temperature}
     reschedule: Callable[[], None] | None = None
     progress: dict | None = None  # while a fit runs without a payload yet: {step, done 0..1, zone}
+    ready: bool = False  # the assistant has been saved: only then is there a model to fit
+    answers: dict | None = None
+    pilot_mode: str = "simulation"  # off | simulation | active (the select entity)
+    pilot: dict | None = None  # the latest decision {at, situation, presets, reasons, held}
+    pilot_log: list = field(default_factory=list)  # the last 7 days' decisions, when they changed
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
-    rt = entry.runtime_data = Runtime({**entry.data, **entry.options}, data.HourStore(hass, entry.entry_id))
+    cfg = entry.data.get("cfg")
+    rt = entry.runtime_data = Runtime(cfg or {}, data.HourStore(hass, entry.entry_id))
+    rt.ready, rt.answers = bool(entry.data.get("setup_done") and cfg and cfg.get("zones")), entry.data.get("answers")
     await _async_register_panel(hass)
+    if not rt.ready:  # the panel's assistant comes first: nothing to fit, no timers, no entities
+        return True
     # the last fit, kept so that a restart shows the panel and the entities at once instead of refitting (minutes)
     fits = Store(hass, 1, f"{DOMAIN}.{entry.entry_id}.fit")
 
@@ -137,13 +151,88 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     entry.async_on_unload(lambda: [c() for c in rt.timers.values()])
     entry.async_on_unload(async_track_time_change(hass, fit, hour=3, minute=30, second=0))
     entry.async_on_unload(async_track_time_interval(hass, project, timedelta(minutes=30)))
+    pilot_store = Store(hass, 1, f"{DOMAIN}.{entry.entry_id}.pilot")
+    rt.pilot_log = (await pilot_store.async_load() or {}).get("log", [])
+
+    async def pilot_tick(_now=None) -> None:
+        await _async_pilot(hass, rt, pilot_store)
+
+    entry.async_on_unload(async_track_time_interval(hass, pilot_tick, PILOT_EVERY))
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     entry.async_create_background_task(hass, start(), "house_inertia start")
+    entry.async_create_background_task(hass, pilot_tick(), "house_inertia pilot")
     return True
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+    if not entry.runtime_data.ready:
+        return True
     return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+
+
+async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+    """Version 1 stored the cfg as the entry's data: it becomes data["cfg"], the assistant counts as done."""
+    if entry.version == 1:
+        hass.config_entries.async_update_entry(entry, data={"cfg": dict(entry.data), "setup_done": True, "answers": None}, version=2)
+    return True
+
+
+def _hour(ts: float) -> float:
+    t = dt_util.as_local(dt_util.utc_from_timestamp(ts))
+    return t.hour + t.minute / 60
+
+
+def _pilot_ctx(hass: HomeAssistant, rt: Runtime, now: float) -> dict:
+    """What pilot.decide reads, from the states (hours are local hours of the day)."""
+    cfg, a = rt.cfg, rt.answers or {}
+    local = dt_util.as_local(dt_util.utc_from_timestamp(now))
+
+    def num(eid: str | None) -> float | None:
+        try:
+            return float(hass.states.get(eid or "").state)
+        except (AttributeError, ValueError):
+            return None
+
+    burner = hass.states.get((cfg.get("buffer") or {}).get("burner") or "")
+    wx = hass.states.get(cfg.get("weather") or "")
+    collector = num((cfg.get("buffer") or {}).get("collector"))
+    restart = rt.advice.get("restart")
+    alarm = hass.states.get(a.get("away") or "")
+    return {"local_hour": _hour(now), "weekend": local.weekday() >= 5,
+            "alarm": alarm.state if alarm else None,
+            "preheat_at": None if not restart or restart < now else _hour(restart),
+            "burner_on": bool(burner and burner.state == "on"),
+            "burner_changed": burner.last_changed.timestamp() if burner else None,
+            "sunny_today": bool((wx and wx.state in ("sunny", "partlycloudy")) or (collector or 0) >= 50),
+            "collector": collector, "manual_until": {},  # ponytail: manual changes are not detected yet
+            "last": (rt.pilot or {}).get("situation"),
+            "cold_room": any((v := num(z.get("temp"))) is not None and v < float(a.get("cold", cfg.get("cold", 17.0)))
+                             for z in cfg.get("zones", []))}
+
+
+async def _async_pilot(hass: HomeAssistant, rt: Runtime, store: Store) -> None:
+    """Every PILOT_EVERY: the pilot's decision. `simulation` only logs it; `active` sends the presets once ALLOW_ACTIVE."""
+    if rt.pilot_mode == "off" or not rt.answers:
+        return
+    try:
+        now = time.time()
+        d = pilot.decide(now, rt.answers, _pilot_ctx(hass, rt, now))
+        rt.pilot = {"at": now, **d}
+        last = rt.pilot_log[-1] if rt.pilot_log else None
+        if not last or (last["situation"], last["presets"]) != (d["situation"], d["presets"]):
+            rt.pilot_log = [e for e in rt.pilot_log if now - e["at"] < PILOT_KEEP] + [rt.pilot]
+            await store.async_save({"log": rt.pilot_log})
+        if rt.pilot_mode == "active" and ALLOW_ACTIVE:
+            for eid, preset in d["presets"].items():
+                if eid in d.get("held", []) or (rt.answers.get("piloted") and eid not in rt.answers["piloted"]):
+                    continue
+                domain = eid.split(".")[0]
+                await hass.services.async_call(
+                    domain, "set_preset_mode" if domain == "climate" else "select_option",
+                    {"entity_id": eid, "preset_mode" if domain == "climate" else "option": preset})
+        async_dispatcher_send(hass, SIGNAL)
+    except Exception:  # noqa: BLE001 - a failed tick must not stop the next one
+        _LOGGER.exception("House inertia pilot failed")
 
 
 def _lang(hass: HomeAssistant) -> str:
@@ -166,9 +255,10 @@ async def _async_payload(hass: HomeAssistant, rt: Runtime) -> dict:
     proj = await hass.async_add_executor_job(model.project, rt.cols, cfg, rt.t0, rt.reports, forecast, lat, lon, hour_of)
     now = time.time() // panel.STEP * panel.STEP
     cols_q = await data.async_series(hass, keys, now - (panel.PAST + 1) * panel.STEP, panel.PAST + 1, panel.STEP)
-    hh, mm = (int(x) for x in str(cfg.get("wake", "07:30")).split(":")[:2])
+    wake = model.wake_hour(cfg, dt_util.as_local(dt_util.utc_from_timestamp(time.time() + 86400)).weekday() >= 5)
     adv = await hass.async_add_executor_job(model.advice, rt.cols, cfg, rt.t0, rt.reports, proj, lat, lon, hour_of,
-                                            hh + mm / 60, float(cfg.get("cold", 17.0)))
+                                            wake, float(cfg.get("cold", 17.0)),
+                                            lambda ts: dt_util.as_local(dt_util.utc_from_timestamp(ts)).weekday())
     out = await hass.async_add_executor_job(
         panel.payload, cfg, cols_q, now, rt.t0, rt.cols, rt.reports, proj, lat, lon, _lang(hass), labels(hass, _lang(hass)))
     return out | {"advice": adv}
@@ -183,6 +273,9 @@ async def ws_zones(hass: HomeAssistant, connection: websocket_api.ActiveConnecti
         connection.send_error(msg["id"], "not_loaded", "House inertia is not loaded")
         return
     rt: Runtime = entries[0].runtime_data
+    if not rt.ready:
+        connection.send_error(msg["id"], "not_configured", "The setup assistant has not been completed")
+        return
     if time.time() - rt.built > FRESH:
         await rt.project()
     if rt.payload is None:
@@ -198,8 +291,12 @@ async def _async_register_panel(hass: HomeAssistant) -> None:
         return
     hass.data[DOMAIN] = True
     websocket_api.async_register_command(hass, ws_zones)
-    await hass.http.async_register_static_paths(
-        [StaticPathConfig(STATIC_URL, str(Path(__file__).parent / "frontend" / "house-inertia.js"), False)])
+    for command in wizard.COMMANDS:
+        websocket_api.async_register_command(hass, command)
+    front = Path(__file__).parent / "frontend"
+    await hass.http.async_register_static_paths([  # wizard.js is registered even when missing
+        StaticPathConfig(STATIC_URL, str(front / "house-inertia.js"), False),
+        StaticPathConfig(WIZARD_URL, str(front / "wizard.js"), False)])
     version = (await async_get_integration(hass, DOMAIN)).version
     await panel_custom.async_register_panel(
         hass, webcomponent_name="house-inertia-panel", frontend_url_path="house-inertia",

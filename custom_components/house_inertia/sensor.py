@@ -125,8 +125,24 @@ class Back(Base, SensorEntity):
         return (self.zadv or {}).get("back_h")
 
 
+class Pilot(Base, SensorEntity):
+    """The pilot's latest decision: the situation, with the presets it would set (simulation) and why."""
+
+    _attr_icon = "mdi:robot-outline"
+
+    @property
+    def native_value(self):
+        return (self.rt.pilot or {}).get("situation")
+
+    @property
+    def extra_state_attributes(self):
+        p = self.rt.pilot or {}
+        return {"situation": p.get("situation"), "presets": p.get("presets"), "reasons": p.get("reasons"),
+                "held": p.get("held"), "mode": self.rt.pilot_mode, "at": _ts(p.get("at"))}
+
+
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEntitiesCallback) -> None:
-    ents: list[Base] = [Restart(entry, "restart"), Stove(entry, "stove"), House(entry, "tau")]
+    ents: list[Base] = [Restart(entry, "restart"), Stove(entry, "stove"), House(entry, "tau"), Pilot(entry, "pilot")]
     for z in entry.runtime_data.cfg["zones"]:
         n = z["name"]
         ents += [Tau(entry, "tau", n), Minimum(entry, "min", n), Back(entry, "back", n)]

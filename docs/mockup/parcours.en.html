@@ -1,0 +1,365 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Mock-up — House inertia setup assistant</title>
+<style>
+:root{--bg:#fff;--page:#f2f2f2;--ink:#1c1c1c;--mute:#6b6f76;--rule:#e3e3e3;--soft:#f6f6f7;--pri:#03a9f4;--warm:#e8590c;--cool:#1c6fd1;--ok:#2b8a3e;--mid:#e0a100}
+*{box-sizing:border-box}body{margin:0;background:var(--page);font:14px/1.5 Roboto,system-ui,sans-serif;color:var(--ink)}
+.note{max-width:640px;margin:18px auto 0;color:var(--mute);font-size:13px;text-align:center}
+.dlg{max-width:640px;margin:18px auto 40px;background:var(--bg);border-radius:28px;box-shadow:0 8px 30px rgb(0 0 0/.15);overflow:hidden}
+header{display:flex;align-items:center;gap:16px;padding:20px 24px 4px}header h2{margin:0;font-size:22px;font-weight:500;flex:1}
+.x{font-size:22px;color:var(--mute)}
+.steps{display:flex;gap:6px;padding:8px 24px 0}.steps i{flex:1;height:4px;border-radius:2px;background:var(--rule)}.steps i.on{background:var(--pri)}
+.sub{padding:2px 24px 0;color:var(--mute);font-size:12px}
+.body{padding:12px 24px 8px}
+.body p{margin:0 0 10px}
+.why{background:var(--soft);border-radius:14px;padding:12px 14px;margin:6px 0 14px}
+.why>b{display:block;margin-bottom:4px}
+.why svg{width:100%;height:auto;display:block;margin:6px 0 2px}
+.row{display:flex;align-items:center;gap:10px;padding:9px 4px;border-bottom:1px solid var(--rule)}
+.row:last-child{border:0}.row .n{flex:1}.row small{color:var(--mute);display:block}
+.badge{font-size:12px;padding:2px 8px;border-radius:999px;white-space:nowrap}
+.badge[data-tip]{position:relative;cursor:help}
+.badge[data-tip]:hover::after,.badge[data-tip]:focus::after{content:attr(data-tip);position:absolute;right:0;top:calc(100% + 6px);width:260px;white-space:normal;background:#1c1c1c;color:#fff;font-size:12.5px;line-height:1.45;padding:8px 10px;border-radius:8px;z-index:5;box-shadow:0 4px 14px rgb(0 0 0/.25)}
+.rm{align-items:flex-start}.rm>input{margin-top:3px}.rm .top{display:flex;justify-content:space-between;gap:10px;align-items:flex-start}.rm .bot{display:flex;align-items:center;gap:10px;margin-top:6px;flex-wrap:wrap}
+.rm select{font:inherit;font-size:13px;padding:3px 6px;border:1px solid var(--rule);border-radius:8px;background:#fff}
+.chips2{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 12px}.nrg{background:#fff;border:1px solid var(--rule);color:var(--ink);padding:8px 14px}.nrg.on{background:var(--pri);border-color:var(--pri);color:#fff}
+.big{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin:8px 0}.big .nrg{display:flex;flex-direction:column;align-items:center;gap:6px;padding:18px 8px;border-radius:16px;font-size:15px}.big .nrg span{font-size:34px}
+.tile{flex-wrap:wrap}.rms{flex-basis:100%;display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:4px 0 0 44px}.rms small{color:var(--mute)!important;margin-right:2px;display:inline!important}
+.rc{padding:3px 10px;font-size:12.5px;background:#fff;border:1px solid var(--rule);color:var(--mute);font-weight:500}.rc.on{background:var(--pri);border-color:var(--pri);color:#fff}
+.pal{display:flex;flex-wrap:wrap;gap:8px;position:sticky;top:0;background:var(--bg);padding:8px 0 10px;z-index:3;border-bottom:1px solid var(--rule);margin-bottom:10px}
+.ch{display:inline-flex;align-items:center;gap:4px;padding:5px 10px;border-radius:999px;background:#fff;border:1px solid var(--pri);color:var(--ink);font-size:13px;cursor:grab;user-select:none}.ch.pk{background:var(--pri);color:#fff}
+.ch b{cursor:pointer;color:var(--mute);margin-left:2px}
+.drop{display:flex;gap:12px;align-items:center;border:1.5px dashed var(--rule);border-radius:14px;padding:8px 12px;margin:0 0 8px;min-height:52px}.drop.ov{border-color:var(--pri);background:#f0f9fe}
+.dn{width:150px;flex:none;font-weight:500}.dn small{display:block;color:var(--mute);font-weight:400}.dc{display:flex;flex-wrap:wrap;gap:6px;flex:1}.dc .ch{background:#f0f9fe}.ph{color:var(--mute);font-size:12.5px;font-style:italic}
+.fd{cursor:default}.fe{min-width:120px;font-size:13px}.tile .rms{padding-left:44px}
+.grp{font-weight:700;margin:12px 0 6px}
+.seg button[data-tip]{position:relative}.seg button[data-tip]:hover::after{content:attr(data-tip);position:absolute;right:0;top:calc(100% + 6px);width:220px;white-space:normal;text-align:left;background:#1c1c1c;color:#fff;font-size:12px;font-weight:400;line-height:1.4;padding:7px 9px;border-radius:8px;z-index:5}
+.seg{overflow:visible}.seg button:first-child{border-radius:999px 0 0 999px}.seg button:last-child{border-radius:0 999px 999px 0}
+.tile{display:flex;align-items:center;gap:12px;border:1px solid var(--rule);border-radius:14px;padding:10px 12px;margin:0 0 8px;cursor:pointer;opacity:.6}
+.tile.on{opacity:1;border-color:var(--pri);background:#f0f9fe}.tile .ic{font-size:24px;width:32px;text-align:center}.tile .n{flex:1;font-weight:500}.tile small{display:block;color:var(--ok);font-weight:400}
+.segs{display:flex;flex-direction:column;gap:4px;align-items:flex-end}.seg{display:inline-flex;border:1px solid var(--rule);border-radius:999px;overflow:hidden}
+.seg button{border-radius:0;padding:3px 10px;font-size:12px;background:#fff;color:var(--mute);font-weight:500}.seg button.on{background:var(--pri);color:#fff}
+.em{display:inline-flex;gap:4px;margin-right:8px}.em button{padding:2px 6px;font-size:16px;border-radius:8px;background:transparent;opacity:.25;filter:grayscale(1)}.em button.on{opacity:1;filter:none;background:#f0f9fe;outline:1px solid var(--pri)}
+.b-ok{background:#e6f4ea;color:var(--ok)}.b-mid{background:#fff4d6;color:#8a6200}.b-off{background:#eee;color:var(--mute)}
+input[type=checkbox],input[type=radio]{width:18px;height:18px;accent-color:var(--pri)}
+.room{border:1px solid var(--rule);border-radius:14px;padding:10px 12px;margin:0 0 10px}
+.room h4{margin:0 0 4px;font-size:15px}
+.opt{display:flex;align-items:center;gap:10px;padding:6px 2px}.opt .n{flex:1}.opt .v{font-variant-numeric:tabular-nums;font-weight:600}
+.rec{font-size:11px;color:var(--ok);font-weight:700;margin-left:6px}
+.warn{font-size:12px;color:#a33;margin-left:6px}
+.f{display:block;background:#f5f5f5;border-radius:4px 4px 0 0;border-bottom:1px solid #8a8a8a;padding:8px 14px;margin:0 0 4px}
+.f .u{display:flex;gap:8px;align-items:center}.f select{font:inherit;font-size:14px;border:1px solid var(--rule);border-radius:8px;background:#fff;padding:2px 4px}.sch{border:1px solid var(--pri);background:#f0f9fe;border-radius:14px;padding:12px 14px;margin:6px 0 14px}.sch .chk{display:flex;gap:8px;align-items:center;font-size:15px}.wk{display:flex;gap:8px;align-items:center;margin:4px 0}.wk span{width:84px}.wk input{font:inherit;border:1px solid var(--rule);border-radius:8px;padding:2px 6px;background:#fff}.eco{padding:0;margin:0 0 22px}.eco>b{font-size:16px}.eco .bars{display:flex;align-items:center;gap:8px;margin:6px 0}.eco .bars span{width:48px;color:var(--mute)}.eco .bars i{display:block;flex:none;height:14px;border-radius:7px}.eco .bars em{font-style:normal;font-size:12.5px;color:var(--mute);white-space:nowrap}.eco p{margin:8px 0 0}.pil .prow{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--rule)}.pil .prow:last-of-type{border:0}.pil label{display:flex;gap:8px;align-items:center}.pil small{color:var(--mute);margin-left:4px}.pil select{font:inherit;font-size:13px;border:1px solid var(--rule);border-radius:8px;background:#fff;padding:2px 4px}.pm{width:100%;border-collapse:collapse;font-size:13px}.pm th{text-align:left;color:var(--mute);font-weight:500;padding:2px 4px}.pm td{padding:4px;border-top:1px solid var(--rule)}.pm td small{display:block;color:var(--mute)}.pm select{font:inherit;font-size:12.5px;border:1px solid var(--rule);border-radius:8px;background:#fff;padding:2px;width:100%}.bur .chk{display:flex;gap:8px;align-items:center}.bur input[type=number]{font:inherit;border:1px solid var(--rule);border-radius:8px;padding:2px 6px}.sol .chk{display:flex;gap:8px;align-items:center}.done .big2{font-size:44px;font-weight:700;color:var(--ok);line-height:1.1}.done .big2 small{font-size:15px;font-weight:400;color:var(--mute)}.done .sub2{color:var(--mute);margin-top:2px}[hidden]{display:none!important}.f label{display:block;font-size:12px;color:var(--mute)}.f input{border:0;background:transparent;font:inherit;font-size:16px;width:100%;outline:0}
+.help{font-size:12.5px;color:var(--mute);margin:0 0 14px 14px}
+footer{display:flex;justify-content:space-between;padding:10px 24px 22px}
+button{font:inherit;font-weight:500;border:0;border-radius:999px;padding:10px 22px;cursor:pointer}
+.prim{background:var(--pri);color:#fff}.sec{background:transparent;color:var(--pri)}
+.sum li{margin:0 0 6px}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;font-size:13.5px}.kv span:nth-child(odd){color:var(--mute)}
+
+.lanes{display:grid;grid-template-columns:1fr;gap:8px}
+.lane{border:1.5px dashed var(--rule);border-radius:14px;padding:8px 10px;min-height:56px}.lane.ov,.drop.ov{border-color:var(--pri);background:#f0f9fe}
+.lane h5{margin:0 0 6px;font-size:13.5px}.lane h5 small{color:var(--mute);font-weight:400;margin-left:6px}
+.lane .cards{display:flex;flex-wrap:wrap;gap:6px}
+.card{display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border-radius:10px;background:#fff;border:1px solid var(--rule);box-shadow:0 1px 2px rgb(0 0 0/.06);cursor:grab;user-select:none;font-size:13.5px}
+.card small{color:var(--mute)}.card.pk,.ch.pk{outline:2px solid var(--pri)}
+.lane.off{opacity:.65}
+.big{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin:8px 0}
+.nrg{display:flex;flex-direction:column;align-items:center;gap:6px;padding:18px 8px;border-radius:16px;font-size:15px;background:#fff;border:1px solid var(--rule);color:var(--ink)}.nrg span{font-size:34px}.nrg.on{background:var(--pri);border-color:var(--pri);color:#fff}
+.pal{display:flex;flex-wrap:wrap;gap:8px;position:sticky;top:0;background:var(--bg);padding:8px 0 10px;z-index:3;border-bottom:1px solid var(--rule);margin-bottom:10px}
+.ch{display:inline-flex;align-items:center;gap:4px;padding:5px 10px;border-radius:999px;background:#fff;border:1px solid var(--pri);color:var(--ink);font-size:13px;cursor:grab;user-select:none}
+.ch b{cursor:pointer;color:var(--mute);margin-left:2px}
+.drop{display:flex;gap:12px;align-items:center;border:1.5px dashed var(--rule);border-radius:14px;padding:8px 12px;margin:0 0 8px;min-height:52px}
+.dn{width:150px;flex:none;font-weight:500}.dn small{display:block;color:var(--mute);font-weight:400}.dc{display:flex;flex-wrap:wrap;gap:6px;flex:1}.dc .ch{background:#f0f9fe}.ph{color:var(--mute);font-size:12.5px;font-style:italic}
+.fd{border:1px solid var(--pri);background:#f0f9fe;border-radius:14px;padding:10px 12px;margin:0 0 8px}.fd h4{margin:0 0 6px;font-size:14.5px}
+.fr{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:4px 0}.fr small{color:var(--mute)}.fe{min-width:110px;font-size:13px}
+.rc{padding:3px 10px;font-size:12.5px;background:#fff;border:1px solid var(--rule);color:var(--mute);font-weight:500;border-radius:999px}.rc.on{background:var(--pri);border-color:var(--pri);color:#fff}
+.seg{display:inline-flex;border:1px solid var(--rule);border-radius:999px}.seg button{border-radius:0;padding:3px 10px;font-size:12px;background:#fff;color:var(--mute);font-weight:500}.seg button:first-child{border-radius:999px 0 0 999px}.seg button:last-child{border-radius:0 999px 999px 0}.seg button.on{background:var(--pri);color:#fff}
+[data-tip]{position:relative}[data-tip]:hover::after,[data-tip]:focus::after{content:attr(data-tip);position:absolute;right:0;top:calc(100% + 6px);width:250px;white-space:normal;text-align:left;background:#1c1c1c;color:#fff;font-size:12.5px;font-weight:400;line-height:1.45;padding:8px 10px;border-radius:8px;z-index:9;box-shadow:0 4px 14px rgb(0 0 0/.25)}
+.res{border-bottom:1px solid var(--rule);padding:9px 2px}.res .top{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}.res small{display:block;color:var(--mute)}
+.res select{margin-top:6px;font:inherit;font-size:13px;padding:3px 6px;border:1px solid var(--rule);border-radius:8px;background:#fff;max-width:100%}
+.info{font-size:13px;color:var(--mute);margin:10px 0 0}
+</style></head><body>
+<p class="note">Mock-up with example data. Nothing is sent to Home Assistant. Use “Next” and “Back”.</p>
+<div class="dlg"><header><span class="x">✕</span><h2 id="ti"></h2><span class="x">?</span></header>
+<div class="steps" id="st"></div><div class="sub" id="sb"></div><div class="body" id="bd"></div>
+<footer><button class="sec" id="bk">Back</button><button class="prim" id="nx">Next</button></footer></div>
+<script>
+const C = {warm: "#e8590c", cool: "#1c6fd1", ink: "#444", mute: "#8a8f98", rule: "#d9d9d9", ok: "#2b8a3e"};
+const T = (x, y, s, o = "") => `<text x="${x}" y="${y}" font-size="12" fill="${C.ink}" font-family="Roboto,system-ui" ${o}>${s}</text>`;
+
+// 1. Inertia: a heat input steps up, the room follows slowly
+const sInertia = `<svg viewBox="0 0 560 190">
+ ${T(8, 16, "What the room receives", 'font-weight="700"')}
+ <path d="M40 60 H170 V30 H330 V60 H520" fill="none" stroke="${C.warm}" stroke-width="3"/>
+ ${T(200, 24, "🔥 radiator or stove on")}
+ ${T(8, 96, "What it feels (°C)", 'font-weight="700"')}
+ <path d="M40 150 H170 C230 150 250 116 330 114 C380 113 420 145 520 150" fill="none" stroke="${C.ink}" stroke-width="3"/>
+ <path d="M170 150 H330 V108" fill="none" stroke="${C.mute}" stroke-dasharray="3 4"/>
+ <path d="M175 162 H325" stroke="${C.cool}" stroke-width="2" marker-end="url(#a)" marker-start="url(#a)"/>
+ ${T(250, 182, "the lag = inertia (τ)", `fill="${C.cool}" text-anchor="middle"`)}
+ ${T(380, 92, "it keeps giving back", `fill="${C.warm}"`)}${T(380, 106, "heat after it stops", `fill="${C.warm}"`)}
+ <defs><marker id="a" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="${C.cool}"/></marker></defs></svg>`;
+
+// 2. Where the thermometer is
+const sProbe = `<svg viewBox="0 0 560 170">
+ <rect x="20" y="20" width="520" height="130" fill="none" stroke="${C.mute}" stroke-width="2" rx="4"/>
+ <rect x="34" y="96" width="70" height="44" fill="#fbe3d6" stroke="${C.warm}" rx="3"/>
+ <path d="M44 96v44M56 96v44M68 96v44M80 96v44M92 96v44" stroke="${C.warm}" opacity=".5"/>
+ <circle cx="108" cy="104" r="7" fill="${C.warm}"/>${T(120, 92, "❌ radiator head: 30 °C when it heats,", `fill="${C.warm}"`)}${T(140, 108, "cold the rest of the time", `fill="${C.warm}"`)}
+ <circle cx="250" cy="70" r="8" fill="${C.ok}"/>${T(264, 52, "✅ thermometer at 1.5 m, away from the", `fill="${C.ok}"`)}${T(282, 68, "radiator, window and sun", `fill="${C.ok}"`)}
+ <path d="M250 150 V80" fill="none" stroke="${C.mute}" stroke-dasharray="3 3"/>${T(256, 130, "1,5 m")}
+ <rect x="476" y="84" width="10" height="60" fill="#dbeafe" stroke="${C.cool}"/>${T(490, 76, "window", `fill="${C.cool}"`)}
+</svg>`;
+
+// 3. Stove detected from the data: fast rises on the probe near it
+const sStove = `<svg viewBox="0 0 560 150">
+ ${T(8, 16, "Circuit room probe (near the stove), 3 evenings", 'font-weight="700"')}
+ <path d="M20 120 C60 118 80 116 100 118 L110 70 C130 60 150 66 170 100 C190 118 210 120 230 119 L240 64 C260 56 285 66 300 98 C320 118 360 120 380 120 L392 74 C410 62 440 70 460 102 C480 118 520 120 540 120" fill="none" stroke="${C.ink}" stroke-width="2.5"/>
+ ${[110, 240, 392].map(x => `<rect x="${x - 6}" y="28" width="56" height="102" fill="${C.warm}" opacity=".12"/><text x="${x + 22}" y="44" text-anchor="middle" font-size="16">🔥</text>`).join("")}
+ ${T(20, 145, "+2 to +3 °C in under an hour, with the circuit not heating → it is the stove", `fill="${C.mute}"`)}
+</svg>`;
+
+// 4. Burner, buffer, radiators
+const sBuffer = `<svg viewBox="0 0 560 160">
+ <rect x="20" y="50" width="90" height="70" rx="8" fill="#fbe3d6" stroke="${C.warm}"/>${T(65, 80, "Boiler", 'text-anchor="middle" font-weight="700"')}${T(65, 98, "25 kW", `text-anchor="middle" fill="${C.warm}" font-weight="700"`)}
+ <path d="M110 85 H190" stroke="${C.warm}" stroke-width="3" marker-end="url(#b)"/>
+ <rect x="200" y="20" width="110" height="130" rx="20" fill="url(#g)" stroke="${C.ink}"/>${T(255, 80, "Tank", 'text-anchor="middle" font-weight="700"')}${T(255, 98, "1000 L", 'text-anchor="middle" font-weight="700"')}
+ <circle cx="314" cy="40" r="5" fill="${C.warm}"/>${T(322, 44, "68 °C")}<circle cx="314" cy="130" r="5" fill="${C.cool}"/>${T(322, 134, "41 °C")}
+ <path d="M380 85 H440" stroke="${C.warm}" stroke-width="3" marker-end="url(#b)"/>
+ <rect x="450" y="60" width="90" height="50" rx="4" fill="#fbe3d6" stroke="${C.warm}"/>${T(495, 90, "Radiators", 'text-anchor="middle"')}
+ ${T(380, 140, "1 °C of tank = 1.16 kWh", `fill="${C.mute}"`)}
+ <defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f7c3a4"/><stop offset="1" stop-color="#cfe0fb"/></linearGradient>
+ <marker id="b" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="${C.warm}"/></marker></defs></svg>`;
+
+// 5. Night: cooling, restart, wake-up, cold threshold
+const sNight = `<svg viewBox="0 0 560 170">
+ <path d="M30 50 C120 60 200 92 300 104 L330 106 C360 100 400 62 440 52 L540 50" fill="none" stroke="${C.ink}" stroke-width="3"/>
+ <path d="M300 104 C330 110 380 120 540 128" fill="none" stroke="${C.cool}" stroke-width="2" stroke-dasharray="5 4"/>
+ <line x1="30" x2="540" y1="124" y2="124" stroke="${C.cool}" stroke-dasharray="2 3"/>${T(34, 118, "cold threshold 17 °C", `fill="${C.cool}"`)}
+ <line x1="330" x2="330" y1="30" y2="150" stroke="${C.warm}"/>${T(318, 162, "rise 05:00", `fill="${C.warm}" text-anchor="end" font-weight="700"`)}
+ <line x1="440" x2="440" y1="30" y2="150" stroke="${C.ink}"/>${T(446, 162, "wake 05:30", 'font-weight="700"')}
+ ${T(30, 40, "21:00 · 20.5 °C")}${T(452, 44, "20.5 °C reached")}
+ ${T(380, 142, "no control", `fill="${C.cool}"`)}
+</svg>`;
+// ---------------- data (from the diagnosis of 6 Dec) ----------------
+const NRG = [["bois", "🪵", "Wood"], ["elec", "⚡", "Electricity"], ["fioul", "🛢", "Oil"], ["gaz", "🔥", "Gas"], ["sol", "☀️", "Solar"]];
+const EMI = [["rad", "♨️", "Water radiators", 1], ["floor", "▦", "Underfloor heating", 1], ["duct", "🌬", "Ducted", 1],
+  ["split", "❄️", "Split / A/C", 0], ["erad", "⚡", "Electric radiators", 0], ["fire", "🔥", "Stove / insert", 0]]; // 1 = circuit
+const EMI_NRG = {rad: ["bois", "fioul", "gaz", "sol", "elec"], floor: ["bois", "fioul", "gaz", "sol", "elec"], duct: ["elec", "gaz"], split: ["elec"], erad: ["elec"], fire: ["bois", "gaz"]};
+const KINDS = [["vie", "🛋 Living rooms", "heated mostly by day"], ["chambre", "🛏 Bedrooms", "mostly evening and night"], ["bureau", "💻 Office", "during work hours"],
+  ["bain", "🛁 Bathrooms", "morning and evening"], ["off", "🚫 Not heated", "ignored"]];
+const TEMP = {"Living room": 21.1, "Master suite": 15.9, "Lounge": 24.2, "Bedroom (ground)": 18.0, "Dining room": 16.5, "Orange bedroom": 17.8, "Blue bedroom": 17.2, "Green bedroom": 15.5, "Office": 20.4, "Garage": 33.0};
+const ROOMS = Object.keys(TEMP);
+const guessKind = n => /garage|cellier|buanderie/i.test(n) ? "off" : /chambre|suite|parental/i.test(n) ? "chambre" : /bureau/i.test(n) ? "bureau" : /bain|douche|wc/i.test(n) ? "bain" : "vie";
+const RESULT = {
+  "Living room": ["responds in 30 h · error 0.3 °C", "mid", "learning", "234/336 h of data. It already predicts to ±0.3 °C: reliable in ~4 days."],
+  "Master suite": ["responds in 70 h · error 0.3 °C", "mid", "learning", "226/336 h. Already ±0.3 °C: reliable in ~5 days."],
+  "Lounge": ["responds in 6 h · the stove warms it +4.4 °C/h", "mid", "learning", "217/336 h. Already ±0.5 °C: reliable in ~5 days."],
+  "Bedroom (ground)": ["responds in 103 h · error 1.3 °C", "mid", "learning", "It changes very slowly: it needs to see more cold nights."],
+  "Dining room": ["probe on the radiator", "off", "not reliable yet", "Its only probe is on the radiator head: it measures the radiator, not the room. → Add a thermometer away from the radiator."],
+  "Orange bedroom": ["probe on the radiator", "off", "not reliable yet", "Its only probe is on the radiator head. → Add a thermometer in the room."],
+  "Blue bedroom": ["probe on the radiator", "off", "not reliable yet", "Its only probe is on the radiator head. → Add a thermometer in the room."],
+  "Green bedroom": ["probe on the radiator", "off", "not reliable yet", "Its only probe is on the radiator head. → Add a thermometer in the room."],
+  "Office": ["responds in 14 h · little useful data", "off", "not reliable yet", "The probe is good, but the office barely changed temperature: it improves on its own."],
+};
+const PROBES = {"Lounge": [["Lounge climate sensor (Aqara)", 24.2], ["Lounge (thermostat)", 17.5], ["ÖkoFEN room probe — near the stove", 25.1]],
+  "Dining room": [["Dining room radiator (head)", 16.5], ["Ajax Keypad — whole degrees", 23]], "Living room": [["Thermostat", 21.1], ["WC thermostat", 21.3]],
+  "Master suite": [["Master suite thermometer", 15.9], ["Ajax Motion — whole degrees", 15]], "Office": [["Temperature probe", 20.4], ["Ajax Living - Office — whole degrees", 16]]};
+const FOUND = {nrg: {bois: "ÖkoFEN", elec: "TICMeter", fioul: "", sol: "solar probes"}, buffer: true};
+
+// ---------------- answers, kept across reloads ----------------
+const DEF = {nrg: ["bois", "elec", "fioul", "sol"], kind: Object.fromEntries(ROOMS.map(n => [n, guessKind(n)])),
+  serve: {rad: ROOMS.filter(n => !["Master suite", "Garage"].includes(n)), erad: ["Living room"], fire: ["Living room", "Lounge"]},
+  feed: {rad: {bois: "principal", fioul: "appoint", sol: "appoint"}, erad: {elec: "appoint"}, fire: {bois: "appoint"}}};
+let A; try { A = JSON.parse(sessionStorage.getItem("hi_wizard")) || DEF; } catch (_) { A = DEF; }
+if (location.search.includes("reset")) A = JSON.parse(JSON.stringify(DEF));
+const save = () => { try { sessionStorage.setItem("hi_wizard", JSON.stringify(A)); } catch (_) {} };
+const heated = () => ROOMS.filter(n => A.kind[n] !== "off");
+const used = () => EMI.filter(([id]) => (A.serve[id] || []).some(n => heated().includes(n)));
+// energies a mode can run on, limited to the chosen mix
+const canRun = id => EMI_NRG[id].filter(e => A.nrg.includes(e));
+function tidyFeed() { // drop energies left out of the mix, fill single-choice modes, keep one principal
+  for (const [id] of EMI) {
+    const f = A.feed[id] = A.feed[id] || {};
+    Object.keys(f).forEach(e => { if (!A.nrg.includes(e)) delete f[e]; });
+    const c = canRun(id); if (c.length === 1 && !f[c[0]]) f[c[0]] = "appoint";
+  }
+  const all = used().flatMap(([id]) => Object.keys(A.feed[id]).map(e => [id, e]));
+  if (!all.some(([id, e]) => A.feed[id][e] === "principal") && all.length) {
+    const c = all.find(([id]) => EMI.find(x => x[0] === id)[3]) || all[0]; A.feed[c[0]][c[1]] = "principal"; }
+}
+const TIP = {principal: "Heats every day: this is the one the control drives.", appoint: "Tops up from time to time: I work out what it saves."};
+
+// ---------------- drag and drop shared by steps 2 and 3 ----------------
+let picked = null; // touch screens: tap an item, then a target
+function dnd(el, sel, target, onDrop) {
+  el.ondragstart = e => { const c = e.target.closest(sel); if (c) e.dataTransfer.setData("text", c.dataset.id + "|" + (c.dataset.from || "")); };
+  el.ondragover = e => { const d = e.target.closest(target); if (d) { e.preventDefault(); d.classList.add("ov"); } };
+  el.ondragleave = e => { const d = e.target.closest(target); if (d) d.classList.remove("ov"); };
+  el.ondrop = e => { const d = e.target.closest(target); if (!d) return; e.preventDefault(); const [id, from] = e.dataTransfer.getData("text").split("|"); onDrop(id, from, d.dataset.to); };
+  el.addEventListener("click", e => { if (e.target.closest("b[data-rm]")) return;
+    const c = e.target.closest(sel); if (c) { picked = picked && picked.id === c.dataset.id && picked.from === (c.dataset.from || "") ? null : {id: c.dataset.id, from: c.dataset.from || ""}; return render(); }
+    const d = e.target.closest(target); if (d && picked) { onDrop(picked.id, picked.from, d.dataset.to); picked = null; } });
+}
+
+// ---------------- steps: one question each ----------------
+const field = (l, v, unit, help, units) => `<div class="f"><label>${l}</label>` + (units
+  ? `<div class="u"><input value="${v}" data-f="${units[0][1]}"><select onchange="const i=this.previousElementSibling,f=+this.value;i.value=+(parseFloat(i.value.replace(',', '.'))*i.dataset.f/f).toPrecision(4);i.dataset.f=f">${units.map(([n, f]) => `<option value="${f}">${n}</option>`).join("")}</select></div>`
+  : `<input value="${v}${unit ? " " + unit : ""}">`) + `</div><p class="help">${help}</p>`;
+const why = (t, svg, txt) => `<div class="why"><b>💡 ${t}</b>${svg}<span>${txt}</span></div>`;
+const STEPS = [
+  {q: "Which energies heat your house?", help: "Tap all the ones you use. I pre-selected what I found in Home Assistant.",
+   body: () => `<div class="big">${NRG.map(([id, ic, n]) => `<button class="nrg ${A.nrg.includes(id) ? "on" : ""}" data-nrg="${id}"><span>${ic}</span>${n}</button>`).join("")}</div>`,
+   wire: el => el.onclick = e => { const b = e.target.closest("[data-nrg]"); if (!b) return; const i = A.nrg.indexOf(b.dataset.nrg); i < 0 ? A.nrg.push(b.dataset.nrg) : A.nrg.splice(i, 1); render(); }},
+  {q: "What is each room for?", help: "Drag each room into its category. The use tells when to heat it; a room that is not heated is ignored.",
+   body: () => `<div class="lanes">${KINDS.map(([k, l, h]) => `<div class="lane ${k === "off" ? "off" : ""}" data-to="${k}"><h5>${l}<small>${h}</small></h5><div class="cards">${ROOMS.filter(n => A.kind[n] === k).map(n =>
+     `<span class="card ${picked && picked.id === n ? "pk" : ""}" draggable="true" data-id="${n}">${n} <small>${String(TEMP[n])} °C</small></span>`).join("") || '<span class="ph">drag a room here</span>'}</div></div>`).join("")}</div>`,
+   wire: el => dnd(el, ".card", ".lane", (n, _, k) => { A.kind[n] = k; render(); })},
+  {q: "How is each room heated?", help: "Drag each heating mode onto the rooms it heats; a room can have several. On a phone: tap, then tap the room.",
+   body: () => { const chip = (id, room) => { const [, ic, n] = EMI.find(x => x[0] === id);
+       return `<span class="ch ${picked && picked.id === id && (picked.from || "") === (room || "") ? "pk" : ""}" draggable="true" data-id="${id}" ${room ? `data-from="${room}"` : ""}>${ic} ${n}${room ? ` <b data-rm="${id}" data-room="${room}">×</b>` : ""}</span>`; };
+     return `<div class="pal">${EMI.map(([id]) => chip(id)).join("")}</div>` + heated().map(n => `<div class="drop" data-to="${n}"><div class="dn">${n}<small>${KINDS.find(k => k[0] === A.kind[n])[1]}</small></div>
+       <div class="dc">${EMI.filter(([id]) => (A.serve[id] || []).includes(n)).map(([id]) => chip(id, n)).join("") || '<span class="ph">drop here what heats this room</span>'}</div></div>`).join(""); },
+   wire: el => { dnd(el, ".ch", ".drop", (id, from, n) => { const s = A.serve[id] = A.serve[id] || []; if (from && from !== n) s.splice(s.indexOf(from), 1); if (!s.includes(n)) s.push(n); render(); });
+     el.addEventListener("click", e => { const x = e.target.closest("b[data-rm]"); if (!x) return; const s = A.serve[x.dataset.rm]; s.splice(s.indexOf(x.dataset.room), 1); render(); }); }},
+  {q: "Which energy does each mode run on?", help: "One main source for the whole house, the one that heats day to day. The rest is backup.",
+   skip: () => { tidyFeed(); return used().every(([id]) => canRun(id).length <= 1); },
+   body: () => { tidyFeed(); return used().map(([id, ic, n]) => { const f = A.feed[id];
+     return `<div class="fd"><h4>${ic} ${n}</h4><div class="fr"><small>Fed by:</small>${canRun(id).map(e => { const [, eic, en] = NRG.find(x => x[0] === e);
+       return `<button class="rc ${f[e] ? "on" : ""}" data-fe="${id}" data-e="${e}">${eic} ${en}</button>`; }).join("")}</div>
+       ${Object.keys(f).map(e => { const [, eic, en] = NRG.find(x => x[0] === e); return `<div class="fr"><span class="fe">${eic} ${en}</span><span class="seg">${["principal", "appoint"].map(r =>
+         `<button data-fr="${id}" data-e="${e}" data-v="${r}" data-tip="${TIP[r]}" class="${f[e] === r ? "on" : ""}">${r === "principal" ? "Main" : "Backup"}</button>`).join("")}</span></div>`; }).join("")}</div>`; }).join(""); },
+   wire: el => el.onclick = e => {
+     const fe = e.target.closest("[data-fe]"); if (fe) { const f = A.feed[fe.dataset.fe], x = fe.dataset.e; f[x] ? delete f[x] : (f[x] = "appoint"); return render(); }
+     const fr = e.target.closest("[data-fr]"); if (fr) { if (fr.dataset.v === "principal") Object.values(A.feed).forEach(f => Object.keys(f).forEach(k => (f[k] = "appoint"))); A.feed[fr.dataset.fr][fr.dataset.e] = fr.dataset.v; render(); } }},
+  {q: "How much energy does your tank store?", help: "I found a buffer tank: these two numbers turn its degrees into kWh.", skip: () => !FOUND.buffer,
+   body: () => why("Why?", sBuffer, "To count energy in kWh, not just degrees.") + field("Burner power", "25", "kW", "On the boiler's plate.", [["kW", 1], ["W", .001], ["kcal/h", .001163], ["BTU/h", .000293]]) + field("Tank volume", "1000", "L", "On the tank's label.", [["L", 1], ["m³", 1000], ["gal", 3.785]])},
+  {q: null, title: "Analysis", auto: true, body: () => `<p>I look at the last <b>10 days</b> and test each mode on the rooms where you put it.</p>
+    <div style="text-align:center;padding:24px 0"><svg width="84" height="84" viewBox="0 0 84 84"><circle cx="42" cy="42" r="36" fill="none" stroke="#e3e3e3" stroke-width="6"/><circle cx="42" cy="42" r="36" fill="none" stroke="#03a9f4" stroke-width="6" id="ring" stroke-dasharray="0 999" transform="rotate(-90 42 42)" stroke-linecap="round"/></svg>
+    <p style="margin-top:8px" id="now">Working: 📖 history</p><p class="help" style="margin:0">1 to 3 minutes</p></div>`},
+  {q: "Which rooms can we count on?", help: "Hover a badge to see why. Where I hesitated between thermometers, you can change.",
+   body: () => why("Inertia", sInertia, "A room follows the heating with a delay. I measure that delay to predict its temperature.")
+     + heated().map(n => { const [d, q, b, w] = RESULT[n] || ["", "off", "?", ""], p = PROBES[n];
+       return `<div class="res"><div class="top"><span>${n}<small>${d}</small></span><span class="badge b-${q}" data-tip="${w}" tabindex="0">${b} ⓘ</span></div>
+         ${p ? `<select title="Thermometer">${p.map(([l, v], i) => `<option ${i ? "" : "selected"}>🌡 ${l} · ${String(v)} °C${i ? "" : " (recommended)"}</option>`).join("")}</select>` : ""}</div>`; }).join("")
+     + (used().some(([id]) => id === "fire") ? `<p class="info">🔥 19 h of stove spotted over 10 days, with no sensor: I recognise them in the data.</p>` : "")},
+  {q: "When do you want to be warm?", help: "Tell me when the house should be warm. I guessed hours from your meter: correct them if needed.",
+   body: () => why("Why?", sNight, "The house cools slowly: I go back to comfort just in time instead of heating all night.")
+     + `<div class="sch"><label class="chk"><input type="checkbox" id="mk" ${A.mk === false ? "" : "checked"}> <b>Create the “House heating” schedule</b></label>
+        <p class="help" style="margin:2px 0 8px">I found none in Home Assistant. I create it for you; you can edit it afterwards.</p><p style="margin:0 0 2px">📈 <b>Guessed from your meter</b> (TICMeter, 21 days): the bars show how much the house's electricity moves each hour (hobs, kettle, lights…). The coloured band is the proposed range.</p><svg viewBox="0 0 412 112" style="width:100%;height:auto;display:block;margin:6px 0 2px"><rect x="95.5" y="0" width="259.5" height="32" rx="4" fill="#03a9f4" opacity=".14"/><rect x="2" y="30.0" width="13" height="0.8" rx="2" fill="#03a9f4"/><rect x="19" y="30.0" width="13" height="0.8" rx="2" fill="#03a9f4"/><rect x="36" y="30.0" width="13" height="0.8" rx="2" fill="#03a9f4"/><rect x="53" y="28.5" width="13" height="1.5" rx="2" fill="#03a9f4"/><rect x="70" y="25.5" width="13" height="4.5" rx="2" fill="#03a9f4"/><rect x="87" y="27.0" width="13" height="3.0" rx="2" fill="#03a9f4"/><rect x="104" y="25.5" width="13" height="4.5" rx="2" fill="#03a9f4"/><rect x="121" y="27.0" width="13" height="3.0" rx="2" fill="#03a9f4"/><rect x="138" y="24.0" width="13" height="6.0" rx="2" fill="#03a9f4"/><rect x="155" y="24.0" width="13" height="6.0" rx="2" fill="#03a9f4"/><rect x="172" y="27.0" width="13" height="3.0" rx="2" fill="#03a9f4"/><rect x="189" y="24.0" width="13" height="6.0" rx="2" fill="#03a9f4"/><rect x="206" y="15.0" width="13" height="15.0" rx="2" fill="#03a9f4"/><rect x="223" y="15.0" width="13" height="15.0" rx="2" fill="#03a9f4"/><rect x="240" y="22.5" width="13" height="7.5" rx="2" fill="#03a9f4"/><rect x="257" y="24.0" width="13" height="6.0" rx="2" fill="#03a9f4"/><rect x="274" y="10.5" width="13" height="19.5" rx="2" fill="#03a9f4"/><rect x="291" y="27.0" width="13" height="3.0" rx="2" fill="#03a9f4"/><rect x="308" y="30.0" width="13" height="0.8" rx="2" fill="#03a9f4"/><rect x="325" y="28.5" width="13" height="1.5" rx="2" fill="#03a9f4"/><rect x="342" y="27.0" width="13" height="3.0" rx="2" fill="#03a9f4"/><rect x="359" y="28.5" width="13" height="1.5" rx="2" fill="#03a9f4"/><rect x="376" y="30.0" width="13" height="0.8" rx="2" fill="#03a9f4"/><rect x="393" y="30.0" width="13" height="0.8" rx="2" fill="#03a9f4"/><text x="2" y="46" font-size="10" fill="#6b6f76">Weekdays</text><rect x="104" y="56" width="268" height="32" rx="4" fill="#e8590c" opacity=".14"/><rect x="2" y="86.0" width="13" height="0.8" rx="2" fill="#e8590c"/><rect x="19" y="86.0" width="13" height="0.8" rx="2" fill="#e8590c"/><rect x="36" y="86.0" width="13" height="0.8" rx="2" fill="#e8590c"/><rect x="53" y="86.0" width="13" height="0.8" rx="2" fill="#e8590c"/><rect x="70" y="86.0" width="13" height="0.8" rx="2" fill="#e8590c"/><rect x="87" y="80.0" width="13" height="6.0" rx="2" fill="#e8590c"/><rect x="104" y="77.0" width="13" height="9.0" rx="2" fill="#e8590c"/><rect x="121" y="75.5" width="13" height="10.5" rx="2" fill="#e8590c"/><rect x="138" y="71.0" width="13" height="15.0" rx="2" fill="#e8590c"/><rect x="155" y="68.0" width="13" height="18.0" rx="2" fill="#e8590c"/><rect x="172" y="75.5" width="13" height="10.5" rx="2" fill="#e8590c"/><rect x="189" y="71.0" width="13" height="15.0" rx="2" fill="#e8590c"/><rect x="206" y="68.0" width="13" height="18.0" rx="2" fill="#e8590c"/><rect x="223" y="62.0" width="13" height="24.0" rx="2" fill="#e8590c"/><rect x="240" y="56.0" width="13" height="30.0" rx="2" fill="#e8590c"/><rect x="257" y="74.0" width="13" height="12.0" rx="2" fill="#e8590c"/><rect x="274" y="78.5" width="13" height="7.5" rx="2" fill="#e8590c"/><rect x="291" y="80.0" width="13" height="6.0" rx="2" fill="#e8590c"/><rect x="308" y="84.5" width="13" height="1.5" rx="2" fill="#e8590c"/><rect x="325" y="84.5" width="13" height="1.5" rx="2" fill="#e8590c"/><rect x="342" y="77.0" width="13" height="9.0" rx="2" fill="#e8590c"/><rect x="359" y="80.0" width="13" height="6.0" rx="2" fill="#e8590c"/><rect x="376" y="84.5" width="13" height="1.5" rx="2" fill="#e8590c"/><rect x="393" y="86.0" width="13" height="0.8" rx="2" fill="#e8590c"/><text x="2" y="102" font-size="10" fill="#6b6f76">Weekends</text><text x="8" y="111" font-size="9" fill="#6b6f76" text-anchor="middle">0</text><text x="110" y="111" font-size="9" fill="#6b6f76" text-anchor="middle">6</text><text x="212" y="111" font-size="9" fill="#6b6f76" text-anchor="middle">12</text><text x="314" y="111" font-size="9" fill="#6b6f76" text-anchor="middle">18</text><text x="399" y="111" font-size="9" fill="#6b6f76" text-anchor="middle">23</text></svg>
+        <div class="wk"><span>Weekdays</span><input type="time" value="05:30"> <i>→</i> <input type="time" value="21:00"></div>
+        <div class="wk"><span>Weekends</span><input type="time" value="06:00"> <i>→</i> <input type="time" value="22:00"></div>
+        <p class="help" style="margin:8px 0 0">Tonight: the living room goes to “home” at 05:00 to be warm at 05:30.</p></div>`
+     + field("Cold threshold", "17", "°C", "Tonight: the master suite at 15.2 °C, you would be warned.")
+     + `<div class="f"><label>When the house is empty</label><div class="u"><select style="flex:1;font-size:15px"><option>🔒 Ajax Hub: armed away or on vacation</option><option>No alarm</option></select></div></div>
+        <p class="help">Alarm armed: every thermostat goes to “Away”, and returns to comfort before you are back.</p>`,
+   wire: el => el.onchange = e => { if (e.target.id === "mk") A.mk = e.target.checked; save(); }},
+  {q: "How do I drive the house?", help: "I switch your thermostats' presets according to the situation. Your settings stay yours.",
+   body: () => ""
+     + `<div class="eco pil"><b>🎛 I drive with presets</b>
+        <p class="help" style="margin:2px 0 8px">Your thermostats already have presets with their temperatures. I touch no setpoint: I only change preset, depending on the situation. Check the match I found.</p>
+        <table class="pm"><tr><th>Situation</th><th>Radiators</th><th>ÖkoFEN</th><th>Eco</th></tr>
+        ${[["🔥 Comfort", "active range", ["home", "sleep", "away", "vacation"], 0, ["comfort", "eco"], 0, ["comfort", "intermediate", "ecological", "off"], 0],
+           ["🌙 Reduced", "night, off range", ["home", "sleep", "away", "vacation"], 1, ["comfort", "eco"], 1, ["comfort", "intermediate", "ecological", "off"], 1],
+           ["🔒 Away", "alarm armed", ["home", "sleep", "away", "vacation"], 2, ["comfort", "eco"], 1, ["comfort", "intermediate", "ecological", "off"], 2],
+           ["🏖 Vacation", "several days", ["home", "sleep", "away", "vacation"], 3, ["comfort", "eco"], 1, ["comfort", "intermediate", "ecological", "off"], 2]].map(([n, h, a, ai, b, bi, c, ci]) =>
+          `<tr><td>${n}<small>${h}</small></td>${[[a, ai], [b, bi], [c, ci]].map(([o, k]) => `<td><select>${o.map((x, m) => `<option ${m === k ? "selected" : ""}>${x}</option>`).join("")}</select></td>`).join("")}</tr>`).join("")}</table>
+        <div class="grp">What I drive</div>
+        ${[["Lounge", "Lounge"], ["Bedroom (ground)", "Bedroom (ground)"], ["Living room thermostat", "Living room"], ["Dining room radiator", "Dining room"], ["ÖkoFEN · heating circuit 1", "central heating"], ["ÖkoFEN · eco mode, heating and hot water", "central heating"]].map(([n, r]) =>
+          `<div class="prow"><label><input type="checkbox" checked> ${n}<small>${r}</small></label></div>`).join("")}
+        <p class="help" style="margin:8px 0 0">💡 The <b>circulator</b> and the <b>valves</b> stay decided by the ÖkoFEN and the radiator heads: they react to the preset. I touch neither the heating curves nor the flow temperatures.</p>
+        <p class="help" style="margin:6px 0 0"><b>Safeguards:</b> a preset picked by hand pauses the control for 2 h, and the “Control” switch stops everything and hands control back.</p></div>`},
+  {q: "Should the sun come first?", help: "", skip: () => !(FOUND.nrg.sol !== undefined && A.nrg.includes("sol")),
+   body: () => ""
+     + `<div class="eco sol"><b>☀ Solar thermal comes first</b>
+        <p class="help" style="margin:2px 0 6px">Your ÖkoFEN is slaved to solar: the collectors charge the buffer tank, and the burner is only a backup. I found the collectors (solar circuit 1), their pump and the tank bottom.</p>
+        <p style="margin:0"><b>9 days out of 15</b> the collectors went above 50 °C (up to 110 °C on 30 Nov).</p>
+        <svg viewBox="0 0 412 76" style="width:100%;height:auto;display:block;margin:6px 0 2px"><line x1="0" x2="412" y1="34.5" y2="34.5" stroke="#f59f00" stroke-dasharray="3 3" opacity=".6"/><rect x="4" y="31.5" width="20" height="28.5" rx="3" fill="#f59f00"/><text x="14" y="72" font-size="9" fill="#6b6f76" text-anchor="middle">22</text><rect x="31" y="18.8" width="20" height="41.2" rx="3" fill="#f59f00"/><text x="41" y="72" font-size="9" fill="#6b6f76" text-anchor="middle">23</text><rect x="58" y="35.1" width="20" height="24.9" rx="3" fill="#adb5bd"/><text x="68" y="72" font-size="9" fill="#6b6f76" text-anchor="middle">24</text><rect x="85" y="26.9" width="20" height="33.1" rx="3" fill="#f59f00"/><text x="95" y="72" font-size="9" fill="#6b6f76" text-anchor="middle">25</text><rect x="112" y="43.2" width="20" height="16.8" rx="3" fill="#adb5bd"/><text x="122" y="72" font-size="9" fill="#6b6f76" text-anchor="middle">26</text><rect x="139" y="34.0" width="20" height="26.0" rx="3" fill="#f59f00"/><text x="149" y="72" font-size="9" fill="#6b6f76" text-anchor="middle">27</text><rect x="166" y="18.3" width="20" height="41.7" rx="3" fill="#f59f00"/><text x="176" y="72" font-size="9" fill="#6b6f76" text-anchor="middle">28</text><rect x="193" y="18.3" width="20" height="41.7" rx="3" fill="#f59f00"/><text x="203" y="72" font-size="9" fill="#6b6f76" text-anchor="middle">29</text><rect x="220" y="4.0" width="20" height="56.0" rx="3" fill="#f59f00"/><text x="230" y="72" font-size="9" fill="#6b6f76" text-anchor="middle">30</text><rect x="247" y="53.4" width="20" height="6.6" rx="3" fill="#adb5bd"/><text x="257" y="72" font-size="9" fill="#6b6f76" text-anchor="middle">1</text><rect x="274" y="49.8" width="20" height="10.2" rx="3" fill="#adb5bd"/><text x="284" y="72" font-size="9" fill="#6b6f76" text-anchor="middle">2</text><rect x="301" y="21.8" width="20" height="38.2" rx="3" fill="#f59f00"/><text x="311" y="72" font-size="9" fill="#6b6f76" text-anchor="middle">3</text><rect x="328" y="22.8" width="20" height="37.2" rx="3" fill="#f59f00"/><text x="338" y="72" font-size="9" fill="#6b6f76" text-anchor="middle">4</text><rect x="355" y="53.9" width="20" height="6.1" rx="3" fill="#adb5bd"/><text x="365" y="72" font-size="9" fill="#6b6f76" text-anchor="middle">5</text><rect x="382" y="55.4" width="20" height="4.6" rx="3" fill="#adb5bd"/><text x="392" y="72" font-size="9" fill="#6b6f76" text-anchor="middle">6</text></svg>
+        <p class="help" style="margin:0 0 8px">Maximum collector temperature per day (orange: above 50 °C, the sun is charging the tank). On grey days, only 9 to 20 °C.</p>
+        <label class="chk" style="font-size:14px"><input type="checkbox" checked> <b>Let the sun heat before the burner</b></label>
+        <p class="help" style="margin:6px 0 0"><b>Sunny day forecast:</b> I stay in “reduced” in the morning while the house holds, so the burner does not start just before the sun charges the tank, then I go to comfort when the collectors work. <b>Grey day:</b> I go to comfort earlier, and use the stove or the already hot tank before the burner.<br>I rely on the forecast clouds, the sun's height and the collectors' temperature. The ÖkoFEN's eco mode already does part of this: my presets go along with it, they do not contradict it.</p></div>`},
+  {q: "Protect the burner and put a price on it", help: "What I protect, and the energy price to count in euros.",
+   body: () => ""
+     + (A.nrg.includes("fioul") ? `<div class="eco bur"><b>🔥 Protect the burner</b>
+        <p class="help" style="margin:2px 0 6px">An oil burner that starts and stops after 10 minutes pollutes more (fumes, gases) and wears out. Over your last 14 days:</p>
+        <p style="margin:0"><b>41 starts</b> · median run <b>25 min</b> · <b style="color:var(--warm)">12 runs of 15 min or less</b></p>
+        <svg viewBox="0 0 412 90" style="width:100%;height:auto;display:block;margin:6px 0 2px"><g transform="translate(60,0)"><rect x="2" y="4" width="43.2" height="14" rx="3" fill="#adb5bd"/><rect x="50.2" y="4" width="60.8" height="14" rx="3" fill="#adb5bd"/></g><text x="2" y="15" font-size="11" fill="#6b6f76">Tue 1 Dec</text><g transform="translate(60,28)"><rect x="2" y="4" width="32.0" height="14" rx="3" fill="#adb5bd"/><rect x="39.0" y="4" width="20.8" height="14" rx="3" fill="#e8590c"/><rect x="64.8" y="4" width="19.2" height="14" rx="3" fill="#e8590c"/><rect x="89.0" y="4" width="33.6" height="14" rx="3" fill="#adb5bd"/><rect x="127.6" y="4" width="32.0" height="14" rx="3" fill="#adb5bd"/><rect x="164.6" y="4" width="19.2" height="14" rx="3" fill="#e8590c"/><rect x="188.8" y="4" width="22.4" height="14" rx="3" fill="#e8590c"/><rect x="216.20000000000002" y="4" width="17.6" height="14" rx="3" fill="#e8590c"/></g><text x="2" y="43" font-size="11" fill="#6b6f76">Fri 4 Dec</text><g transform="translate(60,56)"><rect x="2" y="4" width="48.0" height="14" rx="3" fill="#adb5bd"/><rect x="55.0" y="4" width="41.6" height="14" rx="3" fill="#adb5bd"/><rect x="101.6" y="4" width="16.0" height="14" rx="3" fill="#e8590c"/><rect x="122.6" y="4" width="24.0" height="14" rx="3" fill="#e8590c"/><rect x="151.6" y="4" width="3.2" height="14" rx="3" fill="#e8590c"/><rect x="159.79999999999998" y="4" width="49.6" height="14" rx="3" fill="#adb5bd"/></g><text x="2" y="71" font-size="11" fill="#6b6f76">Sun 6 Dec</text></svg>
+        <p class="help" style="margin:0 0 8px">Each bar is one burner run (orange: 15 min or less). On 4 Dec it started 8 times, 11 to 21 min each.</p>
+        <label class="chk" style="font-size:14px"><input type="checkbox" checked> <b>Avoid short cycles</b></label>
+        <div class="wk"><span style="width:150px">Minimum run</span><input type="number" value="20" style="width:64px"> min</div>
+        <div class="wk"><span style="width:150px">Minimum off</span><input type="number" value="20" style="width:64px"> min</div>
+        <p class="help" style="margin:6px 0 0">I do not command the burner: the ÖkoFEN decides. I act on its triggers. No “reduced” preset while the burner has run for less than the minimum run. No new heat demand right after a stop: I let the tank and the stove finish. I group demands into fewer, longer blocks.</p></div>` : "")
+     + field("Energy price of the circuit", "1.05", "€ / L of oil", "To turn kWh into euros. Editable later.", [["€ / L of oil", 1], ["€ / kWh", 1], ["€ / kg of pellets", 1]])},
+  {q: "All set", help: "The control is ready. Here is what I expect, promising nothing: I will measure it every night.",
+   body: () => `<div class="done">
+      <div class="eco" style="margin:6px 0 10px"><b>📊 Savings achieved</b>
+        <div class="big2" style="font-size:30px;color:var(--ink)">0 <small>kWh · €0 since activation</small></div>
+        <p class="help" style="margin:2px 0 0">The counter starts tonight. Each night I compare with what the previous programme would have used, and you see the result day by day in the Inertia panel. It can also stay at zero on mild days.</p></div>
+      <div class="eco" style="margin:0 0 10px"><b>🔍 Your last 10 days, replayed in the model</b>
+        <div class="bars"><span>Before</span><i style="width:220px;background:#adb5bd"></i><em>≈ 184 kWh</em></div>
+        <div class="bars"><span>After</span><i style="width:180px;background:#74b816"></i><em>≈ 150 kWh</em></div>
+        <p style="margin:8px 0 0">Rather <b>between 10 and 25 %</b> less night heating, and a few fewer short burner starts.</p>
+        <p class="help" style="margin:4px 0 0">It is an estimate, not a guarantee: it depends on the weather, the sun and your habits, and a margin of error of several points is normal. I only count it if the wake-up temperature stays the same.</p></div>
+      <p class="info">✅ Created: “House heating” schedule · control of 6 thermostats · “Control” switch · cold alert · Inertia panel. You can stop everything with one switch.</p></div>`}
+];
+
+// ---------------- navigation: skipped steps are jumped over and not counted ----------------
+let k = Math.max(0, +(location.hash.match(/\d+/) || [0])[0] || 0);
+const active = () => STEPS.map((s, i) => [s, i]).filter(([s]) => !(s.skip && s.skip())).map(([, i]) => i);
+function render() {
+  save();
+  const act = active(); if (!act.includes(k)) k = act.find(i => i > k) ?? act[act.length - 1];
+  const s = STEPS[k], pos = act.indexOf(k);
+  document.getElementById("ti").textContent = s.q || s.title;
+  document.getElementById("st").innerHTML = act.map((_, i) => `<i class="${i <= pos ? "on" : ""}"></i>`).join("");
+  document.getElementById("sb").textContent = `Step ${pos + 1} of ${act.length}`;
+  const bd = document.getElementById("bd"); bd.innerHTML = (s.help ? `<p>${s.help}</p>` : "") + s.body();
+  bd.onclick = null; bd.ondragstart = bd.ondragover = bd.ondragleave = bd.ondrop = null;
+  const fresh = bd.cloneNode(true); bd.replaceWith(fresh); if (s.wire) s.wire(fresh);
+  // an unchecked option hides its detail (everything after its label in the same card)
+  fresh.querySelectorAll(".chk input[type=checkbox]").forEach(cb => {
+    const key = cb.parentElement.textContent.trim(), lab = cb.parentElement, rest = () => { const r = []; for (let e = lab.nextElementSibling; e; e = e.nextElementSibling) r.push(e); return r; };
+    A.off = A.off || {}; if (key in A.off) cb.checked = !A.off[key];
+    const sync = () => rest().forEach(e => e.toggleAttribute("hidden", !cb.checked));
+    cb.addEventListener("change", () => { A.off[key] = !cb.checked; save(); sync(); }); sync(); });
+  clearInterval(sim);
+  for (const id of ["bk", "nx"]) document.getElementById(id).style.display = s.auto ? "none" : "";  // the analysis: no Back / Next
+  if (s.auto) simulate();
+  document.getElementById("bk").style.visibility = pos ? "visible" : "hidden";
+  const nx = document.getElementById("nx"), toAuto = STEPS[act[pos + 1]]?.auto;  // the step before the analysis: another colour, it starts a computation, not a form
+  nx.textContent = pos === act.length - 1 ? "Finish" : toAuto ? "▶ Analyse" : "Next";
+  nx.style.background = toAuto ? "var(--ok)" : "";
+  history.replaceState(null, "", location.search + "#" + k);
+}
+// simulated analysis: the ring creeps (like the real one between two steps), the text walks the rooms, then the next step opens
+let sim;
+function simulate() {
+  const rooms = heated(), t0 = Date.now(), DUR = 7000, C = 2 * Math.PI * 36;
+  sim = setInterval(() => {
+    const p = Math.min((Date.now() - t0) / DUR, 1), ring = document.getElementById("ring"), now = document.getElementById("now");
+    if (!ring) return clearInterval(sim);
+    ring.setAttribute("stroke-dasharray", `${C * p} 999`);
+    now.textContent = "Working: " + (p < .1 ? "📖 10 × 24 h" : p < .95 ? `🏠 ${rooms[Math.min(Math.floor((p - .1) / .85 * rooms.length), rooms.length - 1)]} (${Math.min(Math.floor((p - .1) / .85 * rooms.length) + 1, rooms.length)}/${rooms.length})` : "✅");
+    if (p >= 1) { clearInterval(sim); setTimeout(() => go(1), 500); }
+  }, 100);
+}
+const go = d => { const act = active(); let pos = act.indexOf(k) + d; if (d < 0 && STEPS[act[pos]]?.auto) pos--;  // Back jumps over the analysis, else it replays and loops
+  if (act[pos] != null) { k = act[pos]; picked = null; render(); scrollTo(0, 0); } };
+document.getElementById("nx").onclick = () => go(1);
+document.getElementById("bk").onclick = () => go(-1);
+render();
+if (location.search.includes("clean")) document.querySelector(".note").style.display = "none";  // for screenshots / the README animation
+{ const y = /[?&]y=(\d+)/.exec(location.search); if (y) scrollTo(0, +y[1]); }
+
+// ---------------- self-test: ?test ----------------
+if (location.search.includes("test")) {
+  const out = [], ok = (c, m) => out.push((c ? "✅ " : "❌ ") + m);
+  const saved = JSON.stringify(A);
+  A.kind["Office"] = "off"; ok(!heated().includes("Office"), "une pièce non chauffée sort de l'étape 3");
+  A.nrg = A.nrg.filter(e => e !== "fioul"); tidyFeed(); ok(!A.feed.rad.fioul, "le fioul retiré du mix sort de l'étape 4");
+  ok(!STEPS[3].skip(), "étape 4 gardée tant qu'un mode a plusieurs énergies possibles");
+  A.nrg = ["elec"]; ok(STEPS[3].skip(), "une seule énergie : étape 4 sautée"); ok(active().length === STEPS.length - 1, "la barre compte une étape de moins");
+  tidyFeed(); ok(Object.values(A.feed).flatMap(f => Object.values(f)).filter(v => v === "principal").length === 1, "un seul principal");
+  A = JSON.parse(saved); render();
+  document.querySelector(".note").innerHTML = out.join("<br>");
+}
+</script></body></html>

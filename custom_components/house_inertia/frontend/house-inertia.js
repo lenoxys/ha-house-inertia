@@ -6,7 +6,7 @@ const T = {
     title: "L'inertie, c'est l'espace entre ce que la maison reçoit et ce qu'elle ressent",
     intro: "Une seule courbe : l'écart à la consigne. La bande colorée montre où la pièce <b style=\"color:var(--warm)\">se charge</b> (elle va encore monter) ou <b style=\"color:var(--cool)\">restitue</b> (elle va encore baisser). À droite de « maintenant », c'est une projection.",
     steps: {start: "Démarrage", history: "Lecture de l'historique", fit: "Calcul de la pièce {z}", house: "Bilan de la maison", projection: "Projection sur 48 h"}, loading: "Chargement…", err: "Impossible de charger les données.", computing: "Premier calcul en cours…",  empty: "Aucune zone configurée.",
-    now: "maintenant", set: "consigne", ref: "référence", outFrame: "équilibre hors cadre",
+    reconf: "Reconfigurer", now: "maintenant", set: "consigne", ref: "référence", outFrame: "équilibre hors cadre",
     lanes: {stove: "Poêle", heat: "Chauffage", setpoint: "Consigne", open: "Ouvertures", sun: "Soleil"},
     learn: "apprentissage {n}/{m} h", aria: "Écart de température à la consigne, 24 h passées et 48 h projetées",
     kNow: "Écart maintenant ({t})", kUp: "Tension : la pièce va encore monter", kDown: "Tension : la pièce va encore baisser",
@@ -30,7 +30,7 @@ const T = {
     title: "Inertia is the gap between what the house receives and what it feels",
     intro: "A single curve: the deviation from the setpoint. The coloured band shows where the room is <b style=\"color:var(--warm)\">charging</b> (it will still rise) or <b style=\"color:var(--cool)\">releasing</b> (it will still fall). Right of “now” is a projection.",
     steps: {start: "Starting", history: "Reading the history", fit: "Fitting room {z}", house: "House energy balance", projection: "48 h projection"}, loading: "Loading…", err: "Could not load the data.", computing: "First calculation running…",  empty: "No zone configured.",
-    now: "now", set: "setpoint", ref: "reference", outFrame: "equilibrium off the chart",
+    reconf: "Reconfigure", now: "now", set: "setpoint", ref: "reference", outFrame: "equilibrium off the chart",
     lanes: {stove: "Stove", heat: "Heating", setpoint: "Setpoint", open: "Openings", sun: "Sun"},
     learn: "learning {n}/{m} h", aria: "Temperature deviation from the setpoint, past 24 h and projected 48 h",
     kNow: "Deviation now ({t})", kUp: "Tension: the room will keep rising", kDown: "Tension: the room will keep falling",
@@ -131,13 +131,14 @@ class HouseInertiaPanel extends HTMLElement {
   constructor() {
     super();
     this.sr = this.attachShadow({mode: "open"});
-    this.sr.innerHTML = `<style>${CSS}</style><main><h1 id="ti"></h1><p class="mute" id="in"></p>
+    this.sr.innerHTML = `<style>${CSS}</style><main><button id="rc" type="button" style="float:right;font:inherit;font-size:13px;padding:4px 12px;border-radius:999px;border:1px solid var(--rule);background:var(--soft);color:var(--ink);cursor:pointer"></button><h1 id="ti"></h1><p class="mute" id="in"></p>
 <p class="house" id="house" hidden></p><div class="chips" id="chips" role="toolbar"></div>
 <div class="card"><div class="msg" id="msg"></div><div class="fig" id="fig" hidden><svg id="svg" role="img"></svg><div class="tip" id="tip"></div></div></div>
 <div class="legend" id="lg"></div><div class="kpis" id="kp"></div><p class="res" id="res"></p>
 <section class="read"><h2 id="rh"></h2><ol id="rl"></ol></section></main>`;
     this.$ = id => this.sr.getElementById(id);
     this.zones = null; this.data = null; this.state = "loading";
+    this.$("rc").addEventListener("click", () => this.wizard());
     this._ro = new ResizeObserver(() => this.draw());
     this._ro.observe(this.$("fig"));
     this.$("svg").addEventListener("pointermove", e => this.hover(e));
@@ -149,7 +150,8 @@ class HouseInertiaPanel extends HTMLElement {
     this.toggleAttribute("dark", !!h.themes?.darkMode);
     const lang = (h.locale?.language || h.language || "en").startsWith("fr") ? "fr" : "en";
     if (lang !== LANG || !this._i18n) { LANG = lang; this.i18n(); }
-    if (!this._timer) { this.poll(); this._timer = setInterval(() => this.poll(), 300000); }
+    if (this._wiz) this._wiz.hass = h;
+    if (!this._timer && !this._wiz) { this.checkSetup(); this.poll(); this._timer = setInterval(() => this.poll(), 300000); }
   }
   set narrow(v) { this._narrow = !!v; this.draw(); }
   set panel(_) {}
@@ -159,7 +161,7 @@ class HouseInertiaPanel extends HTMLElement {
   i18n() {
     this._i18n = true;
     this.$("ti").textContent = tr("title"); this.$("in").innerHTML = tr("intro");
-    this.$("rh").textContent = tr("how");
+    this.$("rh").textContent = tr("how"); this.$("rc").textContent = tr("reconf");
     this.$("rl").innerHTML = ["h1", "h2", "h3", "h4"].map(k => `<li>${tr(k)}</li>`).join("");
     const ln = (extra, c = "var(--ink)") => `<svg width="22" height="10" aria-hidden="true"><line x1="0" y1="5" x2="22" y2="5" stroke="${c}" ${extra}/></svg>`;
     const sw = (c, o) => `<i class="sw" style="background:${c};opacity:${o}"></i>`;
@@ -168,6 +170,17 @@ class HouseInertiaPanel extends HTMLElement {
       sw("var(--cool)", .4) + tr("lRest"), sw("var(--ink)", .12) + tr("lUnc")].map(s => `<span>${s}</span>`).join("");
     this.$("svg").setAttribute("aria-label", tr("aria"));
     this.render();
+  }
+  // First run (setup not done) or "Reconfigure": the setup assistant takes the whole page instead of the panel.
+  async checkSetup() {
+    try { if (!(await this._hass.callWS({type: "house_inertia/wizard/discover"})).setup_done) this.wizard(); } catch (_) {}
+  }
+  async wizard() {
+    if (this._wiz) return;
+    await import("/house_inertia_static/wizard.js");
+    const w = this._wiz = document.createElement("house-inertia-wizard");
+    w.addEventListener("house-inertia-wizard-done", () => { w.remove(); this._wiz = null; this.sr.querySelector("main").hidden = false; this.poll(); });
+    this.sr.querySelector("main").hidden = true; this.sr.appendChild(w); w.hass = this._hass;
   }
   async poll() {
     if (!this._hass || this._busy) return;

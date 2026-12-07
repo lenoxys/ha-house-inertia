@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>House inertia wizard preview</title>
+<style>
+/* a few Home Assistant variables, so the preview looks like the panel; ?dark switches to the dark set */
+html{--primary-color:#03a9f4;--primary-background-color:#fafafa;--card-background-color:#fff;--primary-text-color:#212121;--secondary-text-color:#727272;--divider-color:#e0e0e0;--secondary-background-color:#f2f2f2}
+html.dark{--primary-background-color:#111;--card-background-color:#1c1c1c;--primary-text-color:#e1e1e1;--secondary-text-color:#9b9b9b;--divider-color:#2f2f2f;--secondary-background-color:#262626}
+body{margin:0;background:var(--primary-background-color);font-family:Roboto,system-ui,sans-serif}
+</style></head><body>
+<house-inertia-wizard id="w"></house-inertia-wizard>
+<script type="module">
+import "../custom_components/house_inertia/frontend/wizard.js";
+const q = new URLSearchParams(location.search), lang = q.get("lang") === "fr" ? "fr" : "en", dark = q.has("dark");
+document.documentElement.classList.toggle("dark", dark);
+sessionStorage.clear();  // always start from the fixtures
+const probe = (entity, label, value, recommended = false) => ({entity, label, value, recommended});
+const room = (name, temp, kind, probes) => ({name, area: name, temp: probes[0].entity, kind, probes});
+const rooms = [
+  room("Séjour", 21.1, "living", [probe("sensor.sejour", "Thermostat", 21.1, true), probe("sensor.wc", "Thermostat WC", 21.3)]),
+  room("Suite Parentale", 15.9, "bedroom", [probe("sensor.suite", "Thermomètre parentale", 15.9, true), probe("sensor.suite_ajax", "Ajax Mouvement — au degré près", 15)]),
+  room("Salon", 24.2, "living", [probe("sensor.salon", "Climate sensor salon (Aqara)", 24.2, true), probe("sensor.salon_th", "Salon (thermostat)", 17.5), probe("sensor.oko_room", "ÖkoFEN sonde de pièce — près du poêle", 25.1)]),
+  room("Chambre bas", 18.0, "bedroom", [probe("sensor.cb", "Chambre bas", 18.0, true)]),
+  room("Salle à Manger", 16.5, "living", [probe("sensor.sam_rad", "Radiateur Salle à manger (tête)", 16.5, true), probe("sensor.sam_ajax", "Ajax Keypad — au degré près", 23)]),
+  room("Chambre Orange", 17.8, "bedroom", [probe("sensor.co", "Radiateur Chambre Orange (tête)", 17.8, true)]),
+  room("Chambre Bleu", 17.2, "bedroom", [probe("sensor.cbl", "Radiateur Chambre Bleu (tête)", 17.2, true)]),
+  room("Chambre Verte", 15.5, "bedroom", [probe("sensor.cv", "Radiateur Chambre Verte (tête)", 15.5, true)]),
+  room("Bureau", 20.4, "office", [probe("sensor.bureau", "Sonde température", 20.4, true), probe("sensor.bureau_ajax", "Ajax Séjour - Bureau — au degré près", 16)]),
+  room("Garage", 33.0, "off", [probe("sensor.garage", "Garage", 33.0, true)]),
+];
+const rad = ["home", "sleep", "away", "vacation"];
+const discover = {
+  setup_done: false,
+  answers: {  // what a previous run would have saved, to see the stove and the electric radiators
+    energies: ["wood", "elec", "oil", "solar"],
+    serve: {rad: rooms.map(r => r.name).filter(n => !["Suite Parentale", "Garage"].includes(n)), erad: ["Séjour"], fire: ["Séjour", "Salon"]},
+  },
+  rooms,
+  energies: {wood: "ÖkoFEN", elec: "TICMeter", oil: "", gas: null, solar: "solar probes"},
+  climates: [
+    ...["Salon", "Chambre bas", "Thermostat Séjour", "Radiateur Salle à manger"].map((n, i) => ({entity: "climate.r" + i, name: n, area: n, presets: rad, central: false})),
+    {entity: "climate.oko_hk1", name: "ÖkoFEN · circuit de chauffage 1", area: null, presets: ["comfort", "eco"], central: true}],
+  selects: [{entity: "select.oko_eco", name: "ÖkoFEN · mode écolo chauffage et eau chaude", options: ["off", "comfort", "intermediate", "ecological"]}],
+  alarms: [{entity: "alarm_control_panel.ajax", name: "Ajax Hub"}],
+  buffer: {kw: 25, litres: 1000}, burner: "binary_sensor.oko_burner", meter: "sensor.ticmeter", collector: "sensor.oko_collector", weather: "weather.home",
+  preset_guess: {
+    comfort: {"climate.r0": "home", "climate.r1": "home", "climate.r2": "home", "climate.r3": "home", "climate.oko_hk1": "comfort", "select.oko_eco": "comfort"},
+    reduced: {"climate.r0": "sleep", "climate.r1": "sleep", "climate.r2": "sleep", "climate.r3": "sleep", "climate.oko_hk1": "eco", "select.oko_eco": "intermediate"},
+    away: {"climate.r0": "away", "climate.r1": "away", "climate.r2": "away", "climate.r3": "away", "climate.oko_hk1": "eco", "select.oko_eco": "ecological"},
+    vacation: {"climate.r0": "vacation", "climate.r1": "vacation", "climate.r2": "vacation", "climate.r3": "vacation", "climate.oko_hk1": "eco", "select.oko_eco": "ecological"}},
+};
+const meter = {weekday: [0, 0, 0, 1, 3, 2, 3, 2, 4, 4, 2, 4, 10, 10, 5, 4, 13, 2, 0, 1, 2, 1, 0, 0], weekend: [0, 0, 0, 0, 0, 4, 6, 7, 10, 12, 7, 10, 12, 16, 20, 8, 5, 4, 1, 1, 6, 4, 1, 0],
+  suggest: {weekday: ["05:30", "21:00"], weekend: ["06:00", "22:00"]}, confidence: .8, entity: "sensor.ticmeter"};
+const burner = {starts: 41, median_min: 25, short: 12, short_threshold: 15, entity: "binary_sensor.oko_burner",
+  runs_by_day: {"2026-12-01": [27, 38], "2026-12-04": [20, 13, 12, 21, 20, 12, 14, 11], "2026-12-06": [30, 26, 10, 15, 2, 31]}};
+const mx = [56, 81, 49, 65, 33, 51, 82, 82, 110, 13, 20, 75, 73, 12, 9];
+const dates = ["2026-11-22", "2026-11-23", "2026-11-24", "2026-11-25", "2026-11-26", "2026-11-27", "2026-11-28", "2026-11-29", "2026-11-30", "2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04", "2026-12-05", "2026-12-06"];
+const solar = {days: mx.map((max, i) => ({date: dates[i], max})), sunny: 9, threshold: 50, entity: "sensor.oko_collector"};
+const R = (name, tau, err24, quality, state, hours, none = false) => ({name, tau, err24, quality, state, hours, needed: 336, effects: [], none});
+const result = {stove_hours: 19, rooms: [R("Séjour", 30, .3, "B", "learning", 234), R("Suite Parentale", 70, .3, "B", "learning", 226), R("Salon", 6, .5, "B", "learning", 217), R("Chambre bas", 103, 1.3, "B", "learning", 190),
+  R("Salle à Manger", null, null, "C", "none", 40, true), R("Chambre Orange", null, null, "C", "none", 40, true), R("Chambre Bleu", null, null, "C", "none", 40, true), R("Chambre Verte", null, null, "C", "none", 40, true), R("Bureau", 14, 1.1, "C", "learning", 120)]};
+let t0 = null;
+const fake = {language: lang, themes: {darkMode: dark}, callWS: async msg => {
+  await new Promise(r => setTimeout(r, 30));
+  const k = msg.type.replace("house_inertia/wizard/", "");
+  console.log("WS", k, msg.answers ? JSON.stringify(msg.answers).length + " bytes" : "");
+  if (k === "discover") return discover;
+  if (k === "meter_profile") return meter;
+  if (k === "burner_stats") return burner;
+  if (k === "solar_days") return solar;
+  if (k === "replay") return {before_kwh: 184, after_kwh: 150, range_pct: [10, 25], wake_held: true};
+  if (k === "diagnose") { t0 = Date.now(); return {started: true}; }
+  if (k === "diagnose_status") { const p = t0 ? (Date.now() - t0) / 6000 : 1; return p >= 1 ? {done: true, progress: 1, step: "projection", error: null, result} : {done: false, progress: p, step: "fit", error: null, result: null}; }
+  if (k === "save") { window.saved = msg.answers; console.log("SAVE " + JSON.stringify(msg.answers)); return {ok: true}; }
+  throw new Error("unknown " + k);
+}};
+const w = document.getElementById("w");
+w.addEventListener("house-inertia-wizard-done", () => { document.title = "done"; console.log("DONE"); });
+const n = parseInt(location.hash.slice(1), 10); if (n >= 0) w.startStep = n;
+w.hass = fake;
+</script></body></html>
