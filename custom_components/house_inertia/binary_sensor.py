@@ -14,7 +14,7 @@ class Cold(Base, BinarySensorEntity):
     _attr_device_class = BinarySensorDeviceClass.COLD
 
     @property
-    def native_value(self):  # Base.available reads it
+    def native_value(self):
         return (self.zadv or {}).get("cold")
 
     @property

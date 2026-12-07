@@ -1,6 +1,6 @@
 """Sensors of the advice: the circuit's restart, the stove's saving, the house's inertia, and per room its inertia,
 its minimum expected before the wake-up and the hours until it is back at its setpoint. A room not reliable yet
-(quality C) reads unavailable rather than a wrong number."""
+(quality C) reads unknown rather than a wrong number."""
 
 from __future__ import annotations
 
@@ -45,7 +45,9 @@ class Base:
 
     @property
     def available(self) -> bool:
-        return self.native_value is not None
+        # always available: a room not learnt yet reads "unknown" (no value), not "unavailable" (that means broken,
+        # and Home Assistant's integration health counts it as a problem)
+        return True
 
     async def async_added_to_hass(self) -> None:
         self.async_on_remove(async_dispatcher_connect(self.hass, SIGNAL, self.async_write_ha_state))
