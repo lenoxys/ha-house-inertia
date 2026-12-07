@@ -634,4 +634,4 @@ class HouseInertiaWizard extends HTMLElement {
         + r.map(m => { const w = m * sc, s = `<rect x="${x}" y="4" width="${w}" height="14" rx="3" style="fill:${m <= thr ? "var(--warm)" : "#adb5bd"}"/>`; x += w + 5; return s; }).join("") + "</g>"; }).join("") + "</svg>";
   }
 }
-customElements.define("house-inertia-wizard", HouseInertiaWizard);
+if (!customElements.get("house-inertia-wizard")) customElements.define("house-inertia-wizard", HouseInertiaWizard);

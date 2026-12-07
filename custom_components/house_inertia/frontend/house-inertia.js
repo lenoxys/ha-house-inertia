@@ -390,4 +390,4 @@ class HouseInertiaPanel extends HTMLElement {
   }
   unhover() { this.$("tip").style.opacity = 0; const h = this.$("hv"); if (h) h.style.display = "none"; }
 }
-customElements.define("house-inertia-panel", HouseInertiaPanel);
+if (!customElements.get("house-inertia-panel")) customElements.define("house-inertia-panel", HouseInertiaPanel);  // an open tab can load a new version over the old one
