@@ -997,8 +997,8 @@ def comfort_block(set_f: list, on_f: list | None = None) -> tuple[int, int | Non
 
 
 def _hm(v) -> float:
-    """"HH:MM" -> hours."""
-    h, m = str(v).split(":")
+    """"HH:MM" or "HH:MM:SS" (a time selector) -> hours."""
+    h, m = str(v).split(":")[:2]
     return int(h) + int(m) / 60
 
 

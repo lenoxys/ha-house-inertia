@@ -97,6 +97,15 @@
       },
       "zone_back": {
         "name": "{zone} back to setpoint"
+      },
+      "pilot": {
+        "name": "Control",
+        "state": {
+          "comfort": "Comfort",
+          "reduced": "Reduced",
+          "away": "Away",
+          "vacation": "Vacation"
+        }
       }
     },
     "binary_sensor": {
@@ -107,6 +116,16 @@
     "switch": {
       "zone_preheat": {
         "name": "{zone} preheat"
+      }
+    },
+    "select": {
+      "pilot_mode": {
+        "name": "Control mode",
+        "state": {
+          "off": "Off",
+          "simulation": "Simulation",
+          "active": "Active"
+        }
       }
     }
   }

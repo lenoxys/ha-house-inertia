@@ -97,6 +97,15 @@
       },
       "zone_back": {
         "name": "{zone} retour à la consigne"
+      },
+      "pilot": {
+        "name": "Pilotage",
+        "state": {
+          "comfort": "Confort",
+          "reduced": "Réduit",
+          "away": "Absent",
+          "vacation": "Vacances"
+        }
       }
     },
     "binary_sensor": {
@@ -107,6 +116,16 @@
     "switch": {
       "zone_preheat": {
         "name": "{zone} préchauffage"
+      }
+    },
+    "select": {
+      "pilot_mode": {
+        "name": "Mode de pilotage",
+        "state": {
+          "off": "Arrêt",
+          "simulation": "Simulation",
+          "active": "Actif"
+        }
       }
     }
   }
