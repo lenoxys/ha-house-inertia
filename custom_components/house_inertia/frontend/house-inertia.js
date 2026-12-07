@@ -5,7 +5,7 @@ const T = {
   fr: {
     title: "L'inertie, c'est l'espace entre ce que la maison reçoit et ce qu'elle ressent",
     intro: "Une seule courbe : l'écart à la consigne. La bande colorée montre où la pièce <b style=\"color:var(--warm)\">se charge</b> (elle va encore monter) ou <b style=\"color:var(--cool)\">restitue</b> (elle va encore baisser). À droite de « maintenant », c'est une projection.",
-    steps: {start: "Démarrage", history: "Lecture de l'historique", fit: "Calcul de la pièce {z}", house: "Bilan de la maison", projection: "Projection sur 48 h"}, loading: "Chargement…", err: "Impossible de charger les données.", computing: "Premier calcul en cours…",  empty: "Aucune zone configurée.",
+    steps: {start: "Démarrage", history: "Lecture de l'historique", fit: "Calcul de la pièce {z}", house: "Bilan de la maison", projection: "Projection sur 48 h"}, loading: "Chargement…", err: "Impossible de charger les données.", failed: "Le calcul a échoué", failedHint: "Détails : Paramètres → Système → Journaux (house_inertia).", stale: "Dernier calcul en échec, données du {t}", retry: "Réessayer", computing: "Premier calcul en cours…",  empty: "Aucune zone configurée.",
     reconf: "Reconfigurer", now: "maintenant", set: "consigne", ref: "référence", outFrame: "équilibre hors cadre",
     lanes: {stove: "Poêle", heat: "Chauffage", setpoint: "Consigne", open: "Ouvertures", sun: "Soleil"},
     learn: "apprentissage {n}/{m} h", aria: "Écart de température à la consigne, 24 h passées et 48 h projetées",
@@ -29,7 +29,7 @@ const T = {
   en: {
     title: "Inertia is the gap between what the house receives and what it feels",
     intro: "A single curve: the deviation from the setpoint. The coloured band shows where the room is <b style=\"color:var(--warm)\">charging</b> (it will still rise) or <b style=\"color:var(--cool)\">releasing</b> (it will still fall). Right of “now” is a projection.",
-    steps: {start: "Starting", history: "Reading the history", fit: "Fitting room {z}", house: "House energy balance", projection: "48 h projection"}, loading: "Loading…", err: "Could not load the data.", computing: "First calculation running…",  empty: "No zone configured.",
+    steps: {start: "Starting", history: "Reading the history", fit: "Fitting room {z}", house: "House energy balance", projection: "48 h projection"}, loading: "Loading…", err: "Could not load the data.", failed: "The calculation failed", failedHint: "Details: Settings → System → Logs (house_inertia).", stale: "The last calculation failed, data from {t}", retry: "Retry", computing: "First calculation running…",  empty: "No zone configured.",
     reconf: "Reconfigure", now: "now", set: "setpoint", ref: "reference", outFrame: "equilibrium off the chart",
     lanes: {stove: "Stove", heat: "Heating", setpoint: "Setpoint", open: "Openings", sun: "Sun"},
     learn: "learning {n}/{m} h", aria: "Temperature deviation from the setpoint, past 24 h and projected 48 h",
@@ -187,9 +187,11 @@ class HouseInertiaPanel extends HTMLElement {
     this._busy = true;
     try {
       const r = await this._hass.connection.sendMessagePromise({type: "house_inertia/zones"});
+      this.fail = r?.error || null;  // a failed fit or projection: shown, never hidden behind "loading"
       if (r?.computing) { this.prog = r.computing; this.state = "computing"; }
+      else if (r?.error && !r.zones) this.state = "failed";
       else { this.data = r; this.state = this.data?.zones?.length ? "ok" : "empty"; }
-    } catch (e) { this.state = e?.code === "not_ready" ? "computing" : "err"; }
+    } catch (e) { this.state = e?.code === "not_ready" ? "computing" : "err"; this.errMsg = e?.message || e?.code || ""; }
     this._busy = false;
     this.render();
     if (this.state === "computing") setTimeout(() => this.poll(), 3000);
@@ -206,6 +208,15 @@ class HouseInertiaPanel extends HTMLElement {
     const ok = this.state === "ok", z = ok && this.zone();
     this.$("msg").hidden = ok; this.$("fig").hidden = !ok;
     this.$("msg").textContent = tr(this.state === "ok" ? "loading" : this.state);
+    if (this.state === "failed" || this.state === "err") {  // the error itself, where to read more, and a retry
+      const m = this.state === "failed" ? this.fail?.message : this.errMsg;
+      this.$("msg").innerHTML = `<div style="color:var(--error-color,#d63a3a);font-weight:600">⚠ ${esc(tr(this.state === "failed" ? "failed" : "err"))}</div>`
+        + (m ? `<div style="margin:6px 0;font-family:monospace;font-size:12px">${esc(m)}</div>` : "")
+        + `<div class="mute">${esc(tr("failedHint"))}</div><button id="retry" style="margin-top:10px">${esc(tr("retry"))}</button>`;
+      this.$("msg").querySelector("#retry").onclick = async () => {
+        try { if (this.state === "failed") await this._hass.callWS({type: "house_inertia/retry"}); } catch (_) {}
+        this.state = "computing"; this.prog = {step: "start", done: 0}; this.render(); this.poll(); };
+    }
     if (this.state === "computing" && this.prog) {  // where the first fit is: a bar and its step
       const p = this.prog, label = (T[LANG].steps[p.step] || p.step).replace("{z}", p.zone || "");
       this.$("msg").innerHTML = `<progress max="1" value="${Number(p.done) || 0}" style="width:min(420px,80%);height:10px"></progress>`
@@ -223,6 +234,11 @@ class HouseInertiaPanel extends HTMLElement {
     if (h && h.kw === false) this.$("house").innerHTML = `<b>${esc(tr("house"))}</b> · ${esc([tr("hRate", {v: nf(h.loss_k_per_h_10k, 2)}), tr("hTau", {v: r0(h.tau)})].join(" · "))}`;
     else if (h) this.$("house").innerHTML = `<b>${esc(tr("house"))}</b> · ${esc([tr("hLoss", {v: r0(h.ua)}), tr("hC", {v: nf(h.c)}), tr("hTau", {v: r0(h.tau)})].join(" · "))}<br><span class="mute">${esc(tr("hKwh", {d: r0(h.hours / 24), loss: r0(h.kwh?.loss), stove: r0(h.kwh?.stove), grid: r0(h.kwh?.grid), circuit: r0(h.kwh?.circuit), sun: r0(h.kwh?.sun)}))}</span>`;
     if (adv.length) this.$("house").innerHTML += (h ? "<br>" : "") + `<span>${esc(adv.join(" · "))}</span>`;
+    if (ok && this.fail) {  // older data shown, but the last run failed: a banner, not silence
+      const t = this.data?.now ? new Date(this.data.now * 1000).toLocaleString(LANG, {weekday: "short", hour: "2-digit", minute: "2-digit"}) : "?";
+      this.$("house").hidden = false;
+      this.$("house").innerHTML = `<span style="color:var(--error-color,#d63a3a)">⚠ ${esc(tr("stale", {t}))} · ${esc(this.fail.message || "")}</span><br>` + this.$("house").innerHTML;
+    }
     this.$("chips").innerHTML = ok ? this.data.zones.map(q => {
       const f = q.fit || {}, hasTau = nz(f.tau) && !unsure(q);
       const sub = hasTau ? "τ " + nf(f.tau, 0) + " h" : f.state === "learning" && !nz(f.tau) ? tr("learn", {n: f.hours ?? 0, m: f.needed ?? 336}) : "";

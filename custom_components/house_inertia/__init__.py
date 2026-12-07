@@ -57,6 +57,8 @@ class Runtime:
     timers: dict = field(default_factory=dict)  # room -> cancel of its pending preheat
     applied: dict = field(default_factory=dict)  # room -> the last preheat sent {at, temperature}
     reschedule: Callable[[], None] | None = None
+    error: dict | None = None  # the last failed fit or projection {stage, message, at}, cleared by a success
+    refit: Callable[[], Awaitable[None]] | None = None
     progress: dict | None = None  # while a fit runs without a payload yet: {step, done 0..1, zone}
     ready: bool = False  # the assistant has been saved: only then is there a model to fit
     answers: dict | None = None
@@ -89,8 +91,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                 await fits.async_save({"at": time.time(), "cfg": rt.cfg, "reports": rt.reports})
             step("projection", 0.96)
             await project()
-        except Exception:  # noqa: BLE001 - a failed night must not stop the next one
+        except Exception as err:  # noqa: BLE001 - a failed night must not stop the next one
             _LOGGER.exception("House inertia fit failed")
+            rt.error = {"stage": "fit", "message": f"{type(err).__name__}: {err}", "at": time.time()}
         finally:
             rt.progress = None
 
@@ -115,10 +118,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             rt.payload = await _async_payload(hass, rt)
             rt.advice = rt.payload.get("advice") or {}
             rt.built = time.time()
+            rt.error = None
             reschedule()
             async_dispatcher_send(hass, SIGNAL)
-        except Exception:  # noqa: BLE001
+        except Exception as err:  # noqa: BLE001
             _LOGGER.exception("House inertia projection failed")
+            rt.error = {"stage": "projection", "message": f"{type(err).__name__}: {err}", "at": time.time()}
 
     @callback
     def reschedule() -> None:
@@ -147,7 +152,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
             rt.timers[z["name"]] = async_track_point_in_time(hass, fire, dt_util.utc_from_timestamp(at))
 
-    rt.project, rt.reschedule = project, reschedule
+    rt.project, rt.reschedule, rt.refit = project, reschedule, fit
     entry.async_on_unload(lambda: [c() for c in rt.timers.values()])
     entry.async_on_unload(async_track_time_change(hass, fit, hour=3, minute=30, second=0))
     entry.async_on_unload(async_track_time_interval(hass, project, timedelta(minutes=30)))
@@ -279,10 +284,28 @@ async def ws_zones(hass: HomeAssistant, connection: websocket_api.ActiveConnecti
     if time.time() - rt.built > FRESH:
         await rt.project()
     if rt.payload is None:
+        if rt.error and rt.progress is None:  # it failed: say so instead of an endless "loading"
+            connection.send_result(msg["id"], {"error": rt.error})
+            return
         # the first fit is running: where it is, for the panel's progress bar
         connection.send_result(msg["id"], {"computing": rt.progress or {"step": "start", "done": 0.0, "zone": None}})
         return
-    connection.send_result(msg["id"], rt.payload)
+    # the last computation failed but an older payload exists: shown, with the error on top
+    connection.send_result(msg["id"], rt.payload | ({"error": rt.error} if rt.error else {}))
+
+
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/retry"})
+@websocket_api.async_response
+async def ws_retry(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
+    """The panel's "Retry" after a failure: a new fit in the background (the panel polls its progress)."""
+    entries = hass.config_entries.async_loaded_entries(DOMAIN)
+    rt = entries[0].runtime_data if entries else None
+    if not rt or not rt.refit:
+        connection.send_error(msg["id"], "not_ready", "House inertia is not ready")
+        return
+    rt.error, rt.progress = None, {"step": "start", "done": 0.0, "zone": None}
+    entries[0].async_create_background_task(hass, rt.refit(), "house_inertia retry")
+    connection.send_result(msg["id"], {"started": True})
 
 
 async def _async_register_panel(hass: HomeAssistant) -> None:
@@ -291,6 +314,7 @@ async def _async_register_panel(hass: HomeAssistant) -> None:
         return
     hass.data[DOMAIN] = True
     websocket_api.async_register_command(hass, ws_zones)
+    websocket_api.async_register_command(hass, ws_retry)
     for command in wizard.COMMANDS:
         websocket_api.async_register_command(hass, command)
     front = Path(__file__).parent / "frontend"
