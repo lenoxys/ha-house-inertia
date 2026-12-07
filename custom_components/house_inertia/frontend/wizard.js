@@ -12,7 +12,7 @@ const T = {
     q0: "Which energies heat your house?", h0: "Tap all the ones you use. I pre-selected what I found in Home Assistant.", found: "found: {l}",
     q1: "What is each room for?", h1: "Drag each room into its category. The use tells when to heat it; a room that is not heated is ignored. On a phone: tap a room, then tap the category.", dragRoom: "drag a room here",
     q2: "How is each room heated?", h2: "Drag each heating mode onto the rooms it heats; a room can have several. On a phone: tap, then tap the room.", dropHere: "drop here what heats this room",
-    q3: "Which energy does each mode run on?", h3: "One main source for the whole house, the one that heats day to day. The rest is backup.", fedBy: "Fed by:", main: "Main", backup: "Backup",
+    q3: "Which energy does each mode run on?", h3: "For each mode, the energy that heats day to day is main; the others are backup. The sun's priority is set later.", fedBy: "Fed by:", main: "Main", backup: "Backup",
     tipMain: "Heats every day: this is the one the control drives.", tipBackup: "Tops up from time to time: I work out what it saves.",
     q4: "How much energy does your tank store?", h4: "I found a buffer tank: these two numbers turn its degrees into kWh.", burnerPower: "Burner power", burnerHelp: "On the boiler's plate.", tankVol: "Tank volume", tankHelp: "On the tank's label.",
     whyBuf: "To count energy in kWh, not just degrees.", boiler: "Boiler", tank: "Tank", radiators: "Radiators", perDeg: "1 °C of tank = 1.16 kWh",
@@ -63,7 +63,7 @@ const T = {
     q0: "Avec quelles énergies chauffes-tu ta maison ?", h0: "Touche toutes celles que tu utilises. J'ai pré-sélectionné ce que j'ai trouvé dans HA.", found: "trouvé : {l}",
     q1: "À quoi sert chaque pièce ?", h1: "Glisse chaque pièce dans sa catégorie. L'usage dit quand la chauffer ; une pièce non chauffée est ignorée. Sur téléphone : touche une pièce, puis la catégorie.", dragRoom: "glisse une pièce ici",
     q2: "Comment chaque pièce est-elle chauffée ?", h2: "Glisse chaque mode de chauffage sur les pièces qu'il chauffe ; une pièce peut en avoir plusieurs. Sur téléphone : touche, puis touche la pièce.", dropHere: "glisse ici ce qui chauffe cette pièce",
-    q3: "Avec quelle énergie fonctionne chaque mode ?", h3: "Un seul principal pour toute la maison, celui qui chauffe au quotidien. Le reste est en appoint.", fedBy: "Alimenté par :", main: "Principal", backup: "Appoint",
+    q3: "Avec quelle énergie fonctionne chaque mode ?", h3: "Pour chaque mode, l'énergie qui chauffe au quotidien est principale ; les autres sont en appoint. La priorité au soleil se règle plus loin.", fedBy: "Alimenté par :", main: "Principal", backup: "Appoint",
     tipMain: "Chauffe tous les jours : c'est lui que la relance pilote.", tipBackup: "Complète de temps en temps : je calcule ce qu'il fait économiser.",
     q4: "Combien d'énergie ton ballon stocke-t-il ?", h4: "J'ai trouvé un ballon tampon : ces deux chiffres transforment ses degrés en kWh.", burnerPower: "Puissance du brûleur", burnerHelp: "Sur la plaque de la chaudière.", tankVol: "Volume du ballon", tankHelp: "Sur l'étiquette du ballon.",
     whyBuf: "Pour compter l'énergie en kWh, pas seulement en degrés.", boiler: "Chaudière", tank: "Ballon", radiators: "Radiateurs", perDeg: "1 °C de ballon = 1,16 kWh",
@@ -276,10 +276,12 @@ class HouseInertiaWizard extends HTMLElement {
     for (const [id] of EMI) {
       const f = a.feed[id] ??= {};
       Object.keys(f).forEach(e => { if (!a.energies.includes(e)) delete f[e]; });
-      const c = this.canRun(id); if (c.length === 1 && !f[c[0]]) f[c[0]] = "backup";
+      const c = this.canRun(id); if (c.length === 1 && !f[c[0]]) f[c[0]] = "main";
     }
-    const all = this.used().flatMap(([id]) => Object.keys(a.feed[id]).map(e => [id, e]));
-    if (all.length && !all.some(([id, e]) => a.feed[id][e] === "main")) { const c = all.find(([id]) => EMI.find(x => x[0] === id)[2]) || all[0]; a.feed[c[0]][c[1]] = "main"; }
+    for (const [id] of this.used()) {  // each mode has its own main: the only energy, else the first that is not the sun
+      const f = a.feed[id], ks = Object.keys(f);
+      if (ks.length && !ks.some(e => f[e] === "main")) f[ks.find(e => e !== "solar") || ks[0]] = "main";
+    }
   }
   skip(i) {
     const id = STEPS[i], a = this.a, d = this.d;
@@ -363,7 +365,7 @@ class HouseInertiaWizard extends HTMLElement {
     if ((b = g("[data-nrg]"))) { const i = a.energies.indexOf(b.dataset.nrg); i < 0 ? a.energies.push(b.dataset.nrg) : a.energies.splice(i, 1); this.tidy(); }
     else if ((b = g("[data-rm]"))) { const s = a.serve[b.dataset.rm]; s.splice(s.indexOf(b.dataset.room), 1); this.tidy(); }
     else if ((b = g("[data-fe]"))) { const f = a.feed[b.dataset.fe], x = b.dataset.e; f[x] ? delete f[x] : (f[x] = "backup"); this.tidy(); }
-    else if ((b = g("[data-fr]"))) { if (b.dataset.v === "main") Object.values(a.feed).forEach(f => Object.keys(f).forEach(k => (f[k] = "backup"))); a.feed[b.dataset.fr][b.dataset.e] = b.dataset.v; }
+    else if ((b = g("[data-fr]"))) { if (b.dataset.v === "main") { const f = a.feed[b.dataset.fr]; Object.keys(f).forEach(k => (f[k] = "backup")); /* one main per mode */ } a.feed[b.dataset.fr][b.dataset.e] = b.dataset.v; }
     else if ((b = g("[data-dd]"))) { const same = this.picked && this.picked.id === b.dataset.id && this.picked.from === (b.dataset.from || ""); this.picked = same ? null : {id: b.dataset.id, from: b.dataset.from || ""}; }
     else if ((b = g("[data-to]")) && this.picked) return this.drop(this.picked.id, this.picked.from, b.dataset.to);
     else return;
@@ -451,7 +453,7 @@ class HouseInertiaWizard extends HTMLElement {
     this.tidy();
     return this.used().map(([id, ic]) => { const f = this.a.feed[id];
       return `<div class="fd"><h4>${ic} ${this.nm("emi", id)}</h4><div class="fr"><small>${this.tr("fedBy")}</small>${this.canRun(id).map(e => `<button class="rc ${f[e] ? "on" : ""}" data-fe="${id}" data-e="${e}">${NRG.find(x => x[0] === e)[1]} ${this.nm("nrg", e)}</button>`).join("")}</div>`
-        + Object.keys(f).map(e => `<div class="fr"><span class="fe">${NRG.find(x => x[0] === e)[1]} ${this.nm("nrg", e)}</span><span class="seg">${["main", "backup"].map(r =>
+        + (Object.keys(f).length < 2 ? [] : Object.keys(f)).map(e => `<div class="fr"><span class="fe">${NRG.find(x => x[0] === e)[1]} ${this.nm("nrg", e)}</span><span class="seg">${["main", "backup"].map(r =>
           `<button data-fr="${id}" data-e="${e}" data-v="${r}" data-tip="${esc(this.tr(r === "main" ? "tipMain" : "tipBackup"))}" class="${f[e] === r ? "on" : ""}">${this.tr(r)}</button>`).join("")}</span></div>`).join("") + "</div>"; }).join("");
   }
   b_buffer() {
